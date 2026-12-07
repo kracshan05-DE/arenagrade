@@ -401,7 +401,7 @@ export default function CourtPage() {
             </span>
             {court.has_half_court && (
               <span style={{ fontSize: '12px', background: '#EFF6FF', color: '#1D4ED8', padding: '4px 10px', borderRadius: '20px' }}>
-                Half court: {court.weekend_full_court_only ? 'weekdays, ' : ''}slots starting before {time12(court.half_court_cutoff ?? '14:00:00')}
+                Half court: {court.weekend_full_court_only ? 'weekdays, ' : 'every day, '}slots starting before {time12(court.half_court_cutoff ?? '14:00:00')}
               </span>
             )}
             {allowsMultiHour(court) && (

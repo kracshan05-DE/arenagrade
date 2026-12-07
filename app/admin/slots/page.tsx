@@ -54,6 +54,8 @@ export default function AdminSlots() {
   const [showBulkModal, setShowBulkModal] = useState(false)
   const [bulkDays, setBulkDays] = useState(30)
   const [bulkProgress, setBulkProgress] = useState({ current: 0, total: 0, skipped: 0, generated: 0 })
+  // 'add' fills in missing slots; 'rebuild' replaces free slots so they follow the court's current settings.
+  const [bulkMode, setBulkMode] = useState<'add' | 'rebuild'>('add')
   // Holiday marked "full court only" for the selected court and date (null = not marked).
   const [holiday, setHoliday] = useState<{ reason: string | null } | null>(null)
   const [holidayReason, setHolidayReason] = useState('')
@@ -104,6 +106,21 @@ export default function AdminSlots() {
     return { ok: true as const, created: (data as { created: number }).created, existed: (data as { already_existed: number }).already_existed }
   }
 
+  // Rebuild (admin_rebuild_court_slots): removes free slots with no booking or
+  // payment history in the range and generates them again from the court's
+  // current settings. Booked, held and blocked slots are never touched.
+  const rebuildRange = async (from: string, to: string) => {
+    const { data, error } = await supabase.rpc('admin_rebuild_court_slots', { p_court_id: selectedCourt, p_from: from, p_to: to })
+    if (error) {
+      const code = rpcErrorCode(error)
+      return { ok: false as const, message: code === 'pricing_missing'
+        ? 'This court has no hourly price for one of its slot types. Add prices on the Courts page first.'
+        : userMessage(code) }
+    }
+    const d = data as { removed: number; created: number; kept_booked_held_blocked: number }
+    return { ok: true as const, removed: d.removed, created: d.created, kept: d.kept_booked_held_blocked }
+  }
+
   // Single date generation
   const generateSlots = async () => {
     if (!court || !selectedDate) return
@@ -120,6 +137,7 @@ export default function AdminSlots() {
   // Bulk generation for the selected court, in weekly chunks (progress bar)
   const generateBulkSlots = async () => {
     if (!court) return
+    if (bulkMode === 'rebuild') return rebuildBulkSlots()
     setBulkGenerating(true)
     setMessage('')
     const start = new Date(`${today}T00:00:00Z`)
@@ -138,6 +156,32 @@ export default function AdminSlots() {
     }
     setMessage(failed ? `Stopped: ${failed} (${created} slots created before the error.)`
       : `Created ${created} new slots over ${bulkDays} days. ${existed} already existed and were left unchanged.`)
+    setBulkGenerating(false)
+    setShowBulkModal(false)
+    await loadSlots()
+  }
+
+  const rebuildBulkSlots = async () => {
+    if (!court) return
+    if (!window.confirm(`Rebuild the next ${bulkDays} days of slots for ${court.name}?\n\nFree slots are replaced using the court's current slot length, hours, half-court rules and prices. Booked, held and blocked slots are kept exactly as they are.`)) return
+    setBulkGenerating(true)
+    setMessage('')
+    const start = new Date(`${today}T00:00:00Z`)
+    const dayStr = (offset: number) => {
+      const d = new Date(start); d.setUTCDate(d.getUTCDate() + offset)
+      return d.toISOString().slice(0, 10)
+    }
+    let removed = 0, created = 0, kept = 0, failed = ''
+    const CHUNK = 7
+    setBulkProgress({ current: 0, total: bulkDays, skipped: 0, generated: 0 })
+    for (let i = 0; i < bulkDays; i += CHUNK) {
+      const r = await rebuildRange(dayStr(i), dayStr(Math.min(i + CHUNK, bulkDays) - 1))
+      if (!r.ok) { failed = r.message; break }
+      removed += r.removed; created += r.created; kept += r.kept
+      setBulkProgress({ current: Math.min(i + CHUNK, bulkDays), total: bulkDays, skipped: kept, generated: created })
+    }
+    setMessage(failed ? `Stopped: ${failed} (days before the error were rebuilt.)`
+      : `Rebuilt ${bulkDays} days: ${removed} free slots replaced by ${created} new ones. ${kept} booked, held or blocked slots kept as they were.`)
     setBulkGenerating(false)
     setShowBulkModal(false)
     await loadSlots()
@@ -279,7 +323,7 @@ export default function AdminSlots() {
                   <p style={{ fontSize: '11px', color: '#1D4ED8', margin: '0 0 6px', fontWeight: '600' }}>Reserve for IIMPACT Practice?</p>
                   <div style={{ display: 'flex', gap: '4px' }}>
                     <button onClick={() => blockSlot(slot.id)} style={{ flex: 1, background: '#1D4ED8', color: '#fff', border: 'none', borderRadius: '5px', padding: '5px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>Confirm</button>
-                    <button onClick={() => setBlockingSlotId('')} style={{ flex: 1, background: '#F1F5F9', color: '#64748B', border: 'none', borderRadius: '5px', padding: '5px', fontSize: '11px', cursor: 'pointer' }}>Cancel</button>
+                    <button onClick={() => setBlockingSlotId('')} style={{ flex: 1, background: '#F1F5F9', color: '#475569', border: 'none', borderRadius: '5px', padding: '5px', fontSize: '11px', cursor: 'pointer' }}>Cancel</button>
                   </div>
                 </div>
               ) : (
@@ -288,7 +332,7 @@ export default function AdminSlots() {
                     style={{ width: '100%', border: '0.5px solid #CBD5E1', borderRadius: '6px', padding: '5px 8px', fontSize: '11px', marginBottom: '4px', boxSizing: 'border-box' }} />
                   <div style={{ display: 'flex', gap: '4px' }}>
                     <button onClick={() => blockSlot(slot.id)} style={{ flex: 1, background: '#92400E', color: '#fff', border: 'none', borderRadius: '5px', padding: '5px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>Block</button>
-                    <button onClick={() => { setBlockingSlotId(''); setBlockReason('') }} style={{ flex: 1, background: '#F1F5F9', color: '#64748B', border: 'none', borderRadius: '5px', padding: '5px', fontSize: '11px', cursor: 'pointer' }}>Cancel</button>
+                    <button onClick={() => { setBlockingSlotId(''); setBlockReason('') }} style={{ flex: 1, background: '#F1F5F9', color: '#475569', border: 'none', borderRadius: '5px', padding: '5px', fontSize: '11px', cursor: 'pointer' }}>Cancel</button>
                   </div>
                 </div>
               )}
@@ -316,15 +360,26 @@ export default function AdminSlots() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.4)' }} onClick={() => !bulkGenerating && setShowBulkModal(false)} />
           <div style={{ position: 'relative', background: '#fff', borderRadius: '16px', padding: '28px', width: '100%', maxWidth: '440px' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: '700', color: '#0F172A', margin: '0 0 6px' }}>Bulk Slot Generator</h2>
+            <h2 style={{ fontSize: '18px', fontWeight: '700', color: '#0F172A', margin: '0 0 6px' }}>Generate or rebuild slots</h2>
             <p style={{ fontSize: '13px', color: '#64748B', margin: '0 0 20px' }}>
-              Generates slots for <strong>{court?.name}</strong> starting from today. Dates that already have slots will be skipped automatically.
+              {bulkMode === 'add'
+                ? <>Adds missing slots for <strong>{court?.name}</strong> from today. Existing slots are left as they are.</>
+                : <>Replaces free slots for <strong>{court?.name}</strong> from today so they follow the court&apos;s current settings (for example after changing the slot length or the weekend rule).</>}
             </p>
 
+            <div role="radiogroup" aria-label="What to do" style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              {([['add', 'Add missing slots'], ['rebuild', 'Rebuild free slots']] as const).map(([m, label]) => (
+                <button key={m} type="button" role="radio" aria-checked={bulkMode === m} onClick={() => setBulkMode(m)} disabled={bulkGenerating}
+                  style={{ flex: 1, background: bulkMode === m ? 'var(--ag-primary)' : '#F8FAFC', color: bulkMode === m ? '#fff' : '#475569', border: `1px solid ${bulkMode === m ? 'var(--ag-primary)' : '#E2E8F0'}`, borderRadius: '8px', padding: '8px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+
             <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '11px', color: '#64748B', marginBottom: '6px', fontWeight: '500' }}>NUMBER OF DAYS</label>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {[7, 14, 30, 60].map(d => (
+              <p id="bulk-days-label" style={{ display: 'block', fontSize: '11px', color: '#64748B', margin: '0 0 6px', fontWeight: '500' }}>NUMBER OF DAYS</p>
+              <div role="group" aria-labelledby="bulk-days-label" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {[7, 14, 30, 60, 90].map(d => (
                   <button key={d} onClick={() => setBulkDays(d)}
                     style={{ flex: 1, background: bulkDays === d ? 'var(--ag-primary)' : '#F8FAFC', color: bulkDays === d ? '#fff' : '#64748B', border: `0.5px solid ${bulkDays === d ? 'var(--ag-primary)' : '#E2E8F0'}`, borderRadius: '8px', padding: '8px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>
                     {d}
@@ -339,9 +394,13 @@ export default function AdminSlots() {
             <div style={{ background: '#FFFBEB', border: '0.5px solid #FDE68A', borderRadius: '8px', padding: '12px 14px', marginBottom: '20px' }}>
               <p style={{ fontSize: '12px', color: '#92400E', margin: '0 0 3px', fontWeight: '600' }}>What this will do</p>
               <p style={{ fontSize: '12px', color: '#92400E', margin: 0, lineHeight: '1.6' }}>
+                {bulkMode === 'add' ? (<>
                 • Generate slots based on court operating hours and pricing<br />
-                • Skip dates that already have slots<br />
-                • Will NOT delete or overwrite any existing slots or bookings
+                • Skip slots that already exist<br />
+                • Will NOT delete or overwrite any existing slots or bookings</>) : (<>
+                • Remove free slots that have no booking or payment history<br />
+                • Create new slots from the court&apos;s current settings<br />
+                • Booked, held and blocked slots are kept exactly as they are</>)}
               </p>
             </div>
 
@@ -363,12 +422,12 @@ export default function AdminSlots() {
 
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button onClick={() => setShowBulkModal(false)} disabled={bulkGenerating}
-                style={{ flex: 1, background: '#F1F5F9', color: '#64748B', border: 'none', borderRadius: '8px', padding: '11px', fontSize: '13px', fontWeight: '600', cursor: bulkGenerating ? 'not-allowed' : 'pointer', opacity: bulkGenerating ? 0.5 : 1 }}>
+                style={{ flex: 1, background: '#F1F5F9', color: '#475569', border: 'none', borderRadius: '8px', padding: '11px', fontSize: '13px', fontWeight: '600', cursor: bulkGenerating ? 'not-allowed' : 'pointer', opacity: bulkGenerating ? 0.5 : 1 }}>
                 Cancel
               </button>
               <button onClick={generateBulkSlots} disabled={bulkGenerating}
                 style={{ flex: 2, background: bulkGenerating ? '#94A3B8' : 'var(--ag-primary)', color: '#fff', border: 'none', borderRadius: '8px', padding: '11px', fontSize: '13px', fontWeight: '600', cursor: bulkGenerating ? 'not-allowed' : 'pointer' }}>
-                {bulkGenerating ? `Generating... (${bulkProgress.current}/${bulkProgress.total})` : `Generate ${bulkDays} days`}
+                {bulkGenerating ? `Working... (${bulkProgress.current}/${bulkProgress.total})` : bulkMode === 'add' ? `Generate ${bulkDays} days` : `Rebuild ${bulkDays} days`}
               </button>
             </div>
           </div>
@@ -396,15 +455,15 @@ export default function AdminSlots() {
       <div style={{ background: '#fff', borderRadius: '12px', border: '0.5px solid #E2E8F0', padding: '20px', marginBottom: '20px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', alignItems: 'end' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '11px', color: '#64748B', fontWeight: '500', marginBottom: '5px', letterSpacing: '0.04em' }}>COURT</label>
-            <select value={selectedCourt} onChange={e => setSelectedCourt(e.target.value)}
+            <label htmlFor="slot-court" style={{ display: 'block', fontSize: '11px', color: '#64748B', fontWeight: '500', marginBottom: '5px', letterSpacing: '0.04em' }}>COURT</label>
+            <select id="slot-court" value={selectedCourt} onChange={e => setSelectedCourt(e.target.value)}
               style={{ width: '100%', border: '0.5px solid #CBD5E1', borderRadius: '8px', padding: '9px 10px', fontSize: '13px', color: '#0F172A', background: '#fff' }}>
               {courts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '11px', color: '#64748B', fontWeight: '500', marginBottom: '5px', letterSpacing: '0.04em' }}>DATE</label>
-            <input type="date" value={selectedDate} min={today} max={maxDateStr}
+            <label htmlFor="slot-date" style={{ display: 'block', fontSize: '11px', color: '#64748B', fontWeight: '500', marginBottom: '5px', letterSpacing: '0.04em' }}>DATE</label>
+            <input id="slot-date" type="date" value={selectedDate} min={today} max={maxDateStr}
               onChange={e => setSelectedDate(e.target.value)}
               style={{ width: '100%', border: '0.5px solid #CBD5E1', borderRadius: '8px', padding: '9px 10px', fontSize: '13px', color: '#0F172A', background: '#fff', boxSizing: 'border-box' }} />
           </div>
