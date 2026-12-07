@@ -43,7 +43,7 @@ export async function sendEmail(opts: {
       const res = await fetch(RESEND_URL, {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': opts.idempotencyKey.slice(0, 256) },
-        body: JSON.stringify({ from: env.emailFrom(), to, subject, html: opts.html, text: opts.text }),
+        body: JSON.stringify({ from: env.emailFrom(), to, subject, html: opts.html, text: opts.text, ...(env.emailReplyTo() ? { reply_to: env.emailReplyTo() } : {}) }),
         signal: AbortSignal.timeout(15_000),
       })
       const body = (await res.json().catch(() => null)) as { id?: string; message?: string; name?: string } | null

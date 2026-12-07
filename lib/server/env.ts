@@ -51,6 +51,8 @@ export const env = {
    * Phone(s) that get an SMS for every confirmed booking (the owner). Defaults
    * to the admin phone; OWNER_BOOKING_SMS=off turns it off.
    */
+  /** Where customer replies go (the sending domain has no inbox), e.g. info@arenagrade.lk. */
+  emailReplyTo: () => opt('EMAIL_REPLY_TO'),
   ownerBookingPhones: () => opt('OWNER_BOOKING_SMS') === 'off' ? [] :
     (opt('OWNER_BOOKING_SMS_PHONES') ?? opt('ADMIN_ALERT_PHONE') ?? opt('PRANEETH_PHONE') ?? '')
       .split(',').map((s) => s.trim()).filter(Boolean),

@@ -47,7 +47,7 @@ const emails = () => sent.filter((s) => s.url.includes('resend.com'))
 const BASE_ENV: Record<string, string> = {
   ARENAGRADE_ENV: 'test', APP_BASE_URL: SITE, OTP_HASH_SECRET: 'x'.repeat(40), TEXT_LK_API_KEY: 'tl-test',
   RESEND_API_KEY: 're_test', CRON_SECRET: 'cron-secret-for-tests-123', REPORT_RECIPIENTS: 'owner@gmail.com,admin@gmail.com',
-  ADMIN_ALERT_PHONE: '0770000001', CRITICAL_ALERT_PHONES: '0770000009', REFUND_WHATSAPP_NUMBER: '0770000001',
+  ADMIN_ALERT_PHONE: '0770000001', CRITICAL_ALERT_PHONES: '0770000009', REFUND_WHATSAPP_NUMBER: '0770000001', EMAIL_REPLY_TO: 'info@arenagrade.test',
   PAYHERE_MERCHANT_ID: MERCHANT, PAYHERE_MERCHANT_SECRET: SECRET, PAYHERE_MODE: 'live',
 }
 const CLEAR = ['VERCEL_ENV', 'PAYMENT_SIMULATION', 'OTP_TEST_MODE']
@@ -265,6 +265,7 @@ describe('PayHere notify (the only production path that confirms a booking)', ()
     expect(smsTo('94772223333')).toHaveLength(1)
     expect(emails()).toHaveLength(1)
     expect(emails()[0].headers['Idempotency-Key']).toBe(`email:booking_confirmed:${order}`)
+    expect(emails()[0].body.reply_to).toBe('info@arenagrade.test')
     // Owner alert (ADMIN_ALERT_PHONE in tests): exactly one SMS with the booking details.
     expect(smsTo('94770000001')).toHaveLength(1)
     expect(String(smsTo('94770000001')[0].body.message)).toMatch(/^ArenaGrade new booking: .*Full Court.*LKR 5,000 paid.*Ref /)
