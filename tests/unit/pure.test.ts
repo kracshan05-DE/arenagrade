@@ -74,17 +74,17 @@ describe('open redirect protection', () => {
 })
 
 describe('daily report periods (Asia/Colombo)', () => {
-  it('before 22:00 Colombo the latest complete day is yesterday', () => {
-    expect(latestCompletedReportDay(new Date('2026-10-18T16:29:00Z'))).toBe('2026-10-17') // 21:59 Colombo
+  it('before 23:00 Colombo the latest complete day is yesterday', () => {
+    expect(latestCompletedReportDay(new Date('2026-10-18T17:29:00Z'))).toBe('2026-10-17') // 22:59 Colombo
   })
-  it('from 22:00 Colombo the latest complete day is today', () => {
-    expect(latestCompletedReportDay(new Date('2026-10-18T16:30:00Z'))).toBe('2026-10-18') // 22:00 Colombo
-    expect(latestCompletedReportDay(new Date('2026-10-18T17:59:00Z'))).toBe('2026-10-18') // Vercel Hobby window
+  it('from 23:00 Colombo the latest complete day is today', () => {
+    expect(latestCompletedReportDay(new Date('2026-10-18T17:30:00Z'))).toBe('2026-10-18') // 23:00 Colombo (pg_cron)
+    expect(latestCompletedReportDay(new Date('2026-10-18T18:59:00Z'))).toBe('2026-10-18') // Vercel Hobby fallback window
   })
-  it('a report day covers 22:00 the previous day to 22:00 that day', () => {
+  it('a report day covers 23:00 the previous day to 23:00 that day', () => {
     const w = reportWindow('2026-10-18')
-    expect(w.from.toISOString()).toBe('2026-10-17T16:30:00.000Z')
-    expect(w.to.toISOString()).toBe('2026-10-18T16:30:00.000Z')
+    expect(w.from.toISOString()).toBe('2026-10-17T17:30:00.000Z')
+    expect(w.to.toISOString()).toBe('2026-10-18T17:30:00.000Z')
   })
   it('handles month boundaries and validates input', () => {
     expect(previousDay('2026-03-01')).toBe('2026-02-28')

@@ -7,6 +7,7 @@ import { recordEvent, sendCriticalAlert } from './alerts'
 import { sendSms } from './notify/sms'
 import { sendEmail } from './notify/email'
 import { sms, bookingConfirmedEmail } from './notify/templates'
+import { normalizeSriLankanMobile } from '@/lib/phone'
 
 export interface ApplyResult {
   result: string; order_id: string; booking_id?: string | null; user_id?: string; slot_id?: string; slot_ids?: string[]; amount?: string
@@ -52,6 +53,16 @@ export async function afterNotification(r: ApplyResult, cid: string) {
         template: 'booking_confirmed', to: profile?.phone, body: sms.bookingConfirmed(facts),
         idempotencyKey: `sms:booking_confirmed:${r.order_id}`, relatedType: 'booking', relatedId: r.booking_id ?? r.order_id,
       })
+      // Owner alert: one SMS per confirmed booking per phone. The key is the
+      // order id, so a retried PayHere callback cannot send it twice.
+      for (const phone of env.ownerBookingPhones()) {
+        const to = normalizeSriLankanMobile(phone)
+        if (!to) { log('warn', 'owner_sms_invalid_phone', { cid }); continue }
+        await sendSms({
+          template: 'owner_new_booking', to: phone, body: sms.ownerNewBooking({ ...facts, customer_phone: profile?.phone }),
+          idempotencyKey: `sms:owner_new_booking:${r.order_id}:${to.international}`, relatedType: 'booking', relatedId: r.booking_id ?? r.order_id,
+        })
+      }
       if (email) {
         const m = bookingConfirmedEmail(facts, env.siteUrl())
         await sendEmail({

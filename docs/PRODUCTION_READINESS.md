@@ -223,8 +223,9 @@ Releasing, expiring (including your existing `pg_cron` job, verified compatible)
 - **SMS (Text.lk):** server-only. Every message is logged with a masked recipient and deduplicated by key. "Accepted" means Text.lk took the message, not that it was delivered.
 - **Email (Resend):** server-only, `Idempotency-Key` header, all user text HTML-escaped, no arbitrary recipients.
 - **Alerts:** critical events (late payment, unknown or tampered payment, chargeback, notification processing failure, report failure, OTP cap) go out by SMS to `CRITICAL_ALERT_PHONES`. Each type is throttled to one per hour, with timestamps and references and no OTPs or secrets.
-- **Daily report:** subject "ArenaGrade Daily Operations Report — YYYY-MM-DD". Each report covers 10 PM to 10 PM Asia/Colombo. Contents:
-  - Action items first.
+- **Daily report:** subject "ArenaGrade Daily Operations Report — YYYY-MM-DD". Each report covers 11 PM to 11 PM Asia/Colombo. Contents:
+  - Action items first (including any court whose slots run out within 14 days).
+  - **Today at the courts:** bookings played that day, hours, booking value, per court with occupancy, the day's schedule, cancellations, tomorrow's bookings, slot horizon. A day with no bookings says so.
   - Verified live payments: gross, refunds and net.
   - **Bookings by court and duration.**
   - Holds and cancellations.
@@ -236,8 +237,8 @@ Releasing, expiring (including your existing `pg_cron` job, verified compatible)
   - Each day is claimed once, so duplicate or overlapping runs send nothing extra.
   - A missed day is caught up on the next run.
   - A failure triggers an SMS alert.
-- **Scheduling on Vercel Hobby:** the cron is `0 17 * * *` UTC, which fires at some point between **10:30 and 11:29 PM** Colombo time. Exact-minute timing is not possible on Hobby.
-- **Exact 10:00 PM option:** `supabase/optional/daily_report_pg_cron.sql`. **pg_cron is installed; pg_net is NOT installed** (verified from your extensions list). Enable pg_net and add the Vault secret first.
+- **Scheduling on Vercel Hobby:** the cron is `0 18 * * *` UTC, which fires at some point between **11:30 PM and 12:29 AM** Colombo time (fallback only). Exact-minute timing is not possible on Hobby.
+- **Exact 11:00 PM:** `supabase/optional/daily_report_pg_cron.sql` (pg_cron at 17:30 UTC, secret kept in Vault). **pg_cron is installed; pg_net is NOT installed** (verified from your extensions list). Enable pg_net and add the Vault secret first.
 - **Status:** locally tested with mocked providers. Not yet sent to a real inbox. Test with a designated inbox first (`REPORT_RECIPIENTS`).
 
 ---
@@ -307,7 +308,7 @@ Coverage includes:
 - PayHere merchant approval and sandbox credentials.
 - Text.lk "ArenaGrade" sender ID approval and account balance.
 - Resend account and domain verification.
-- pg_net, if you want the exact 10 PM report.
+- pg_net, for the exact 11 PM report.
 - An external uptime monitor and Vercel deploy-failure notifications.
 - Signed-in page rendering and a manual accessibility pass.
 
@@ -322,7 +323,7 @@ Coverage includes:
 5. Get PayHere sandbox credentials and register the domain (section 10).
 6. Text.lk: approve the sender ID and top up the balance. Resend: create the account and verify the domain.
 7. Choose the report test inbox, then the real recipients.
-8. Optional: enable pg_net and add the Vault secret for the exact 10 PM report.
+8. Optional: enable pg_net and add the Vault secret for the exact 11 PM report.
 
 ---
 

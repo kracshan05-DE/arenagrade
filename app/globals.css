@@ -161,3 +161,10 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { .ag-admin-sidebar { transition: none; } }
 .ag-admin-close { display: none !important; }
 @media (max-width: 900px) { .ag-admin-close { display: inline-flex !important; margin-left: auto; } }
+
+/* ── Court page: info and booking side by side on wide screens ── */
+.ag-court-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 960px) {
+  .ag-court-layout { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; }
+  .ag-court-info { position: sticky; top: 84px; }
+}

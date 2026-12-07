@@ -9,6 +9,7 @@ import { userMessage } from '@/lib/userMessages'
 import { rpcErrorCode } from '@/lib/apiClient'
 import { useBookingMode } from '@/lib/useBookingMode'
 import BookingModeBanner from '@/components/BookingModeBanner'
+import { time12 } from '@/lib/courtInfo'
 
 type InitResponse =
   | { mode: 'payhere'; action: string; fields: Record<string, string>; hold_expires_at: string }
@@ -342,7 +343,7 @@ export default function PaymentPage() {
                 </div>
                 <div>
                   <p style={{ fontSize: '11px', color: '#64748B', margin: '0 0 3px' }}>Time</p>
-                  <p style={{ fontSize: '13px', fontWeight: '600', color: '#0F172A', margin: 0 }}>{(group[0] ?? slot).start_time.slice(0,5)} - {(group[group.length - 1] ?? slot).end_time.slice(0,5)}{group.length > 1 ? ` (${group.length} hours)` : ''}</p>
+                  <p style={{ fontSize: '13px', fontWeight: '600', color: '#0F172A', margin: 0 }}>{time12((group[0] ?? slot).start_time)} – {time12((group[group.length - 1] ?? slot).end_time)}{group.length > 1 ? ` (${group.length} hours)` : ''}</p>
                 </div>
                 <div>
                   <p style={{ fontSize: '11px', color: '#64748B', margin: '0 0 3px' }}>Court type</p>

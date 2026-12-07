@@ -16,7 +16,8 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'ArenaGrade — Book Your Court Online',
+  metadataBase: new URL('https://www.arenagrade.lk'),
+  title: { default: 'ArenaGrade — Book Your Court Online', template: '%s | ArenaGrade' },
   description: "Book St. Mary's Basketball Court (full or half court) or The Solo Court online in Sri Lanka. Real-time availability and secure PayHere payment.",
   keywords: 'court booking, basketball court, Sri Lanka, ArenaGrade, sports court',
   openGraph: {

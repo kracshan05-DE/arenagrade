@@ -1,4 +1,7 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
+
+export const metadata: Metadata = { title: 'Page not found', robots: { index: false } }
 
 export default function NotFound() {
   return (
@@ -22,7 +25,7 @@ export default function NotFound() {
             Back to home
           </Link>
           <Link href="/#book"
-            style={{ background: '#F1F5F9', color: '#64748B', borderRadius: '8px', padding: '11px 24px', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}>
+            style={{ background: '#E2E8F0', color: '#334155', borderRadius: '8px', padding: '11px 24px', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}>
             Book a court
           </Link>
         </div>

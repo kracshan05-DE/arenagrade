@@ -40,6 +40,12 @@ if (isProd) {
   if (!env.RESEND_API_KEY) warnings.push('RESEND_API_KEY missing: emails and the daily report will fail.')
   if (!env.REPORT_RECIPIENTS) warnings.push('REPORT_RECIPIENTS missing: the daily report has nobody to send to.')
   if (env.APP_BASE_URL && !env.APP_BASE_URL.startsWith('https://')) errors.push('APP_BASE_URL must be https in production.')
+  if (env.OWNER_BOOKING_SMS !== 'off' && !env.OWNER_BOOKING_SMS_PHONES && !env.ADMIN_ALERT_PHONE && !env.PRANEETH_PHONE)
+    warnings.push('No owner phone (OWNER_BOOKING_SMS_PHONES / ADMIN_ALERT_PHONE): no SMS will be sent for new bookings.')
+  if (!env.TEXT_LK_SENDER_ID || env.TEXT_LK_SENDER_ID === 'TextLKDemo')
+    warnings.push('TEXT_LK_SENDER_ID is the Text.lk demo sender: customers will not see "ArenaGrade" as the sender.')
+  if (!env.EMAIL_FROM || /resend\.dev/i.test(env.EMAIL_FROM))
+    warnings.push('EMAIL_FROM uses resend.dev: Resend only delivers it to the account owner. Use an address on a verified domain.')
 }
 
 for (const w of warnings) console.warn(`[predeploy-check] WARNING: ${w}`)

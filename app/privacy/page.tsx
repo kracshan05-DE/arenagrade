@@ -1,4 +1,7 @@
+import type { Metadata } from 'next'
 import BrandMark from '@/components/BrandMark'
+
+export const metadata: Metadata = { title: 'Privacy policy' }
 
 export default function PrivacyPage() {
   return (
@@ -15,7 +18,7 @@ export default function PrivacyPage() {
             <span style={{ fontSize: '15px', fontWeight: '700', color: '#0F172A' }}>Arena<span style={{ color: 'var(--ag-primary)' }}>Grade</span></span>
           </div>
           <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#0F172A', margin: '0 0 6px', letterSpacing: '-0.02em' }}>Privacy Policy</h1>
-          <p style={{ fontSize: '13px', color: '#64748B', margin: 0 }}>Last updated: August 2026</p>
+          <p style={{ fontSize: '13px', color: '#64748B', margin: 0 }}>Last updated: December 2026</p>
         </div>
 
         <div style={{ background: '#fff', borderRadius: '14px', border: '0.5px solid #E2E8F0', padding: '32px' }}>
@@ -35,7 +38,7 @@ export default function PrivacyPage() {
             },
             {
               title: '4. Payment Information',
-              content: 'Payment processing is handled entirely by PayHere, a CBSL-approved payment gateway. ArenaGrade does not store, process, or have access to your credit card or bank account details. PayHere\'s privacy policy applies to all payment transactions.'
+              content: 'Payment processing is handled entirely by PayHere, a CBSL-approved payment gateway. ArenaGrade does not see or store your card details. If you request a refund, we ask for your bank account details over WhatsApp so we can transfer the money; we use them only for that refund. PayHere\'s privacy policy applies to all payment transactions.'
             },
             {
               title: '5. Data Storage',
@@ -51,7 +54,7 @@ export default function PrivacyPage() {
             },
             {
               title: '8. Cookies',
-              content: 'ArenaGrade uses essential cookies only — these are required for authentication and session management. We do not use tracking or advertising cookies.'
+              content: 'ArenaGrade uses essential cookies for sign-in and session management. We also use Google Analytics cookies (_ga and _ga_*) to understand how the site is used, such as which pages are visited; this data is aggregated and is not used for advertising. You can block these cookies in your browser settings without affecting bookings.'
             },
             {
               title: '9. Contact',

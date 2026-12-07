@@ -1,4 +1,7 @@
+import type { Metadata } from 'next'
 import BrandMark from '@/components/BrandMark'
+
+export const metadata: Metadata = { title: 'Terms of service' }
 
 export default function TermsPage() {
   return (
@@ -15,7 +18,7 @@ export default function TermsPage() {
             <span style={{ fontSize: '15px', fontWeight: '700', color: '#0F172A' }}>Arena<span style={{ color: 'var(--ag-primary)' }}>Grade</span></span>
           </div>
           <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#0F172A', margin: '0 0 6px', letterSpacing: '-0.02em' }}>Terms and Conditions</h1>
-          <p style={{ fontSize: '13px', color: '#64748B', margin: 0 }}>Last updated: August 2026</p>
+          <p style={{ fontSize: '13px', color: '#64748B', margin: 0 }}>Last updated: December 2026</p>
         </div>
 
         <div style={{ background: '#fff', borderRadius: '14px', border: '0.5px solid #E2E8F0', padding: '32px', lineHeight: '1.8' }}>
@@ -35,7 +38,7 @@ export default function TermsPage() {
             },
             {
               title: '4. Cancellation and Refund Policy',
-              content: 'Cancellations made more than 24 hours before the booked slot are eligible for a full refund. Cancellations made less than 24 hours before the booked slot are not eligible for a refund. No-shows are not eligible for a refund. Refunds are processed within 5–7 business days to the original payment method. To request a cancellation, visit My Bookings on the platform.'
+              content: 'Cancellations made more than 24 hours before the booked slot are eligible for a full refund. Cancellations made less than 24 hours before the booked slot are not eligible for a refund. No-shows are not eligible for a refund. To request a cancellation, visit My Bookings on the platform. Once a request is approved, the refund is paid by direct bank transfer, as described in our Refund Policy.'
             },
             {
               title: '5. Court Rules',

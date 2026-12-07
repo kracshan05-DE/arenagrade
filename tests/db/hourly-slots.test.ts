@@ -76,6 +76,26 @@ describe('1-hour slots and the 2-hour limit', () => {
   })
 })
 
+describe('2-hour half-court bookings (court page "Half court A/B" choice)', () => {
+  it('half court A for 2 hours blocks the full court for both hours, leaves half B free, and cannot run past the cut-off', async () => {
+    const court = await stMarys(1, 2)
+    const d = nextDate([2])
+    await gen(court, d)
+    const id = async (start: string, type: string) => (await db.su.query(`select id from public.slots where court_id = $1 and slot_date = $2
+      and start_time = $3 and court_type = $4`, [court, d, start, type])).rows[0]?.id as string | undefined
+    const a = await db.user({ phoneVerified: true }), b = await db.user({ phoneVerified: true }), c = await db.user({ phoneVerified: true })
+    const hold = (uid: string, list: (string | undefined)[]) => db.as('authenticated', uid, `select public.hold_slots($1::uuid[])`, [list])
+
+    await hold(a, [await id('09:00', 'half_a'), await id('10:00', 'half_a')])
+    await expect(hold(b, [await id('10:00', 'full_court')])).rejects.toThrow(/slot_unavailable|slot_conflict/)
+    await expect(hold(b, [await id('09:00', 'half_a')])).rejects.toThrow(/slot_unavailable|slot_conflict/)
+    await hold(b, [await id('09:00', 'half_b'), await id('10:00', 'half_b')])
+    await hold(c, [await id('11:00', 'full_court'), await id('12:00', 'full_court')])
+    // No half-court slot exists from 14:00, so 13:00-15:00 half court cannot be selected at all.
+    expect(await id('14:00', 'half_a')).toBeUndefined()
+  })
+})
+
 describe('the generator never builds two overlapping grids', () => {
   it('switching a court to 1-hour slots and generating again adds nothing where 2-hour slots exist', async () => {
     const court = await stMarys(2, 1)
