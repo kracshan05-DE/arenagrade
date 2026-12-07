@@ -119,12 +119,12 @@ function daySummary(d: DaySchedule | null | undefined, rowFn: (k: string, v: unk
         `${s.customer} · ${lkr(s.amount_lkr)}${s.status === 'cancellation_requested' ? ' · cancellation requested' : ''}`)).join('')))
     + sectionFn('CANCELLATIONS AND TOMORROW',
       rowFn('Bookings for today that were cancelled', d.cancelled.for_this_day) +
-      rowFn('Cancelled today (any date)', `${d.cancelled.cancelled_today} (${lkr(d.cancelled.cancelled_value_lkr)})`) +
+      rowFn('Cancelled since last report (any date)', `${d.cancelled.cancelled_today} (${lkr(d.cancelled.cancelled_value_lkr)})`) +
       rowFn('Bookings tomorrow', d.tomorrow.bookings ? `${d.tomorrow.bookings}, first at ${h12(d.tomorrow.first_start ?? '00:00')}` : 'None yet') +
       d.slot_horizon.map((h) => rowFn(`Slots open until · ${h.court}`, h.last_slot_date ?? 'none')).join(''))
   const text = [empty ? 'No bookings were played today.' :
     `Played today: ${p.bookings} booking(s), ${p.hours} h, ${lkr(p.revenue_lkr)}. ` + d.by_court.map((c) => `${c.court}: ${c.bookings} (${c.hours} h)`).join('; ') + '.',
-    `Cancelled today: ${d.cancelled.cancelled_today}. Tomorrow: ${d.tomorrow.bookings} booking(s).`]
+    `Cancelled since last report: ${d.cancelled.cancelled_today}. Tomorrow: ${d.tomorrow.bookings} booking(s).`]
   return { html, text, actions }
 }
 

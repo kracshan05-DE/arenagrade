@@ -76,27 +76,33 @@ describe('daily summary figures', () => {
     await db.su.query(`update public.profiles set full_name = 'Kamal Perera' where id = $1`, [customer])
     const slot = async (cid: string, s: string, t = 'full_court') =>
       (await db.su.query(`select id from public.slots where court_id = $1 and slot_date = $2 and start_time = $3 and court_type = $4`, [cid, d, s, t])).rows[0].id as string
-    const book = async (cid: string, ids: string[], total: number, st = 'confirmed') => {
-      for (const id of ids) await db.su.query(`update public.slots set status = 'booked' where id = $1`, [id])
+    const book = async (cid: string, ids: string[], total: number, st = 'confirmed', cancelledAt: string | null = null) => {
+      for (const id of ids) await db.su.query(`update public.slots set status = $2 where id = $1`, [id, st === 'cancelled' ? 'available' : 'booked'])
       const b = (await db.su.query(`insert into public.bookings (user_id, slot_id, court_id, status, total_lkr, cancelled_at)
-        values ($1, $2, $3, $4::varchar, $5, case when $4::varchar = 'cancelled' then now() end) returning id`, [customer, ids[0], cid, st, total])).rows[0].id
+        values ($1, $2, $3, $4::varchar, $5, $6::timestamptz) returning id`, [customer, ids[0], cid, st, total, cancelledAt])).rows[0].id
       for (const id of ids) await db.su.query(`insert into public.booking_slots (booking_id, slot_id) values ($1, $2) on conflict do nothing`, [b, id])
       return b as string
     }
     await book(c, [await slot(c, '17:00'), await slot(c, '18:00')], 12000)          // 2 h full court
     await book(c, [await slot(c, '09:00', 'half_a')], 3000)                          // 1 h half court
     await book(solo, [await slot(solo, '20:00')], 6000)
-    await book(c, [await slot(c, '20:00')], 6000, 'cancelled')                       // cancelled today
-    const test = await book(c, [await slot(c, '21:00')], 6000)                       // admin test booking
-    await db.su.query(`insert into public.payment_attempts (order_id, user_id, slot_id, slot_ids, court_id, amount_lkr, provider, environment, hold_expires_at, status, booking_id)
-      values ('TEST-1', $1, (select slot_id from public.bookings where id = $2), array[(select slot_id from public.bookings where id = $2)], $3, 6000, 'manual', 'test', now(), 'succeeded', $2)`, [customer, test, c])
+    const prev = (await db.su.query(`select ($1::date - 1)::text d`, [d])).rows[0].d
+    await book(c, [await slot(c, '20:00')], 6000, 'cancelled', `${prev}T23:30:00+05:30`) // inside this report's window
+    await book(c, [await slot(c, '22:00')], 6000, 'cancelled', `${d}T23:30:00+05:30`)    // after 23:00: next report
+    // Admin test bookings (simulator and PayHere sandbox) are not real business.
+    for (const [start, env] of [['21:00', 'test'], ['19:00', 'sandbox']]) {
+      const t = await book(c, [await slot(c, start)], 6000)
+      await db.su.query(`insert into public.payment_attempts (order_id, user_id, slot_id, slot_ids, court_id, amount_lkr, provider, environment, hold_expires_at, status, booking_id)
+        values ($4, $1, (select slot_id from public.bookings where id = $2), array[(select slot_id from public.bookings where id = $2)], $3, 6000, 'payhere', $5, now(), 'succeeded', $2)`,
+        [customer, t, c, `T-${env}`, env])
+    }
 
     const r = (await db.su.query(`select public.report_day_schedule($1::date) as r`, [d])).rows[0].r
     expect(r.played).toEqual({ bookings: 3, hours: 4, revenue_lkr: 21000, full_court_bookings: 2, half_court_bookings: 1 })
     const sm = r.by_court.find((x: { court: string }) => x.court === "St Mary's")
     expect(sm).toMatchObject({ bookings: 2, hours: 3, revenue_lkr: 15000, used_hours: 2.5, bookable_hours: 16 })
     expect(r.schedule.map((s: { start: string; customer: string }) => `${s.start} ${s.customer}`)).toEqual(['09:00 Kamal Perera', '17:00 Kamal Perera', '20:00 Kamal Perera'])
-    expect(r.cancelled).toMatchObject({ for_this_day: 1, cancelled_today: expect.any(Number) })
+    expect(r.cancelled).toEqual({ for_this_day: 2, cancelled_today: 1, cancelled_value_lkr: 6000 })
     expect(r.slot_horizon.map((h: { days_left: number }) => h.days_left)).toEqual([0, 0])
   })
 

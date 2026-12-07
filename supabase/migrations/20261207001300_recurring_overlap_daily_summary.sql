@@ -106,7 +106,10 @@ grant execute on function public.admin_generate_recurring_slots(uuid) to authent
 
 -- ---------------------------------------------------------------------------
 -- 2. Daily summary figures for one Colombo day.
---    "Played" = live (non-test) bookings whose court time is on p_day.
+--    "Played" = real bookings whose court time is on p_day. Bookings paid
+--    through the PayHere sandbox or the test simulator are left out.
+--    Cancellations "today" use the same 23:00-to-23:00 window as the rest of
+--    the report, so a cancellation after 23:00 is counted in the next report.
 -- ---------------------------------------------------------------------------
 create or replace function public.report_day_schedule(p_day date)
 returns jsonb
@@ -125,7 +128,7 @@ as $$
     join public.slots s on s.id in (
       select bs.slot_id from public.booking_slots bs where bs.booking_id = b.id
       union select b.slot_id)
-    where not exists (select 1 from public.payment_attempts a where a.booking_id = b.id and a.environment = 'test')
+    where not exists (select 1 from public.payment_attempts a where a.booking_id = b.id and a.environment <> 'live')
   ),
   bk as (
     select booking_id, min(status) as status, min(total_lkr) as total_lkr, min(court_id::text)::uuid as court_id,
@@ -139,8 +142,9 @@ as $$
     select s.court_id, sum(public.slot_hours(s.start_time, s.end_time)) as hours
     from public.slots s where s.slot_date = p_day and s.court_type::text = 'full_court' group by s.court_id
   ),
-  colombo as (select (p_day::timestamp at time zone 'Asia/Colombo') as d0,
-                     ((p_day + 1)::timestamp at time zone 'Asia/Colombo') as d1)
+  -- Report window: [p_day - 1 23:00, p_day 23:00) Asia/Colombo (see lib/server/reportPeriod.ts).
+  colombo as (select ((p_day - 1)::timestamp + time '23:00') at time zone 'Asia/Colombo' as d0,
+                     (p_day::timestamp + time '23:00') at time zone 'Asia/Colombo' as d1)
   select jsonb_build_object(
     'day', p_day,
     'played', jsonb_build_object(
