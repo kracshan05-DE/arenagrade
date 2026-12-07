@@ -54,7 +54,7 @@ afterAll(async () => { await db?.close() })
 describe('pricing and idempotent slot generation', () => {
   it('The Solo Court: exactly 17 one-hour slots per day, 05:00–22:00, LKR 2,500 each', async () => {
     const d = colomboDate(10)
-    expect(await gen(solo, d, d)).toEqual({ court_id: solo, from: d, to: d, created: 17, already_existed: 0 })
+    expect(await gen(solo, d, d)).toEqual({ court_id: solo, from: d, to: d, created: 17, already_existed: 0, skipped_overlap: 0 })
     const s = await slotsOn(solo, d)
     expect(s).toHaveLength(17)
     expect(s[0]).toMatchObject({ start_time: '05:00:00', end_time: '06:00:00', price: 2500 })
@@ -65,7 +65,7 @@ describe('pricing and idempotent slot generation', () => {
   it('re-running generation never duplicates slots', async () => {
     const d1 = colomboDate(11), d3 = colomboDate(13)
     expect((await gen(solo, d1, d3)).created).toBe(51)
-    expect(await gen(solo, d1, d3)).toMatchObject({ created: 0, already_existed: 51 })
+    expect(await gen(solo, d1, d3)).toMatchObject({ created: 0, already_existed: 51, skipped_overlap: 0 })
     const n = (await db.su.query(`select count(*)::int n from public.slots where court_id = $1 and slot_date between $2 and $3`, [solo, d1, d3])).rows[0].n
     expect(n).toBe(51)
   })

@@ -52,7 +52,7 @@ export function courtFacts(c: CourtLike) {
     lines.push(`${lkr(p.full)} per hour · book 1 hour or ${c.max_consecutive_slots} consecutive hours`)
   } else {
     if (p.full) lines.push(`Full court ${lkr(p.full)} per hour`)
-    if (p.half) lines.push(`Half court ${lkr(p.half)} per hour (${c.weekend_full_court_only ? 'weekdays, ' : ''}before ${time12(c.half_court_cutoff ?? '14:00:00')})`)
+    if (p.half) lines.push(`Half court ${lkr(p.half)} per hour (${c.weekend_full_court_only ? 'weekdays, ' : 'every day, '}before ${time12(c.half_court_cutoff ?? '14:00:00')})`)
   }
   if (c.operating_start && c.operating_end) lines.push(`Open ${time12(c.operating_start)} – ${time12(c.operating_end)}`)
   return lines
