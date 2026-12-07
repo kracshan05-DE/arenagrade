@@ -7,6 +7,7 @@ import Navbar from '@/components/Navbar'
 import { rpcErrorCode } from '@/lib/apiClient'
 import { userMessage } from '@/lib/userMessages'
 import { useBookingMode } from '@/lib/useBookingMode'
+import { time12 } from '@/lib/courtInfo'
 import BookingModeBanner from '@/components/BookingModeBanner'
 
 interface Slot {
@@ -355,7 +356,7 @@ export default function BookingPage() {
                 </div>
                 <div>
                   <p style={{ fontSize: '11px', color: '#64748B', margin: '0 0 3px' }}>Time</p>
-                  <p style={{ fontSize: '13px', fontWeight: '600', color: '#0F172A', margin: 0 }}>{slot.start_time.slice(0,5)} - {(group[group.length - 1] ?? slot).end_time.slice(0,5)}{group.length > 1 ? ` (${group.length} hours)` : ''}</p>
+                  <p style={{ fontSize: '13px', fontWeight: '600', color: '#0F172A', margin: 0 }}>{time12(slot.start_time)} – {time12((group[group.length - 1] ?? slot).end_time)}{group.length > 1 ? ` (${group.length} hours)` : ''}</p>
                 </div>
                 <div>
                   <p style={{ fontSize: '11px', color: '#64748B', margin: '0 0 3px' }}>Court type</p>
@@ -408,9 +409,10 @@ export default function BookingPage() {
                 style={{ flex: 1, background: '#F1F5F9', color: '#64748B', border: 'none', borderRadius: '8px', padding: '11px', fontSize: '14px', fontWeight: '600', cursor: 'pointer' }}>
                 Cancel
               </button>
-              <button onClick={lockSlot} disabled={locking}
-                style={{ flex: 2, background: locking ? '#94A3B8' : 'var(--ag-primary)', color: '#fff', border: 'none', borderRadius: '8px', padding: '11px', fontSize: '14px', fontWeight: '600', cursor: locking ? 'not-allowed' : 'pointer' }}>
-                {locking ? 'Reserving...' : 'Reserve and continue'}
+              {/* Disabled while online booking is paused or admin-only (the database refuses anyway). */}
+              <button onClick={lockSlot} disabled={locking || !booking.canBook}
+                style={{ flex: 2, background: locking || !booking.canBook ? '#94A3B8' : 'var(--ag-primary)', color: '#fff', border: 'none', borderRadius: '8px', padding: '11px', fontSize: '14px', fontWeight: '600', cursor: locking || !booking.canBook ? 'not-allowed' : 'pointer' }}>
+                {locking ? 'Reserving...' : !booking.loaded ? 'Checking…' : booking.canBook ? 'Reserve and continue' : booking.mode === 'closed' ? 'Booking paused' : 'Opens soon'}
               </button>
             </div>
             {error && (

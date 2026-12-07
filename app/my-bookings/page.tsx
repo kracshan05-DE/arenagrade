@@ -7,6 +7,7 @@ import Navbar from '@/components/Navbar'
 import { BookingSkeleton } from '@/components/Skeleton'
 import { apiPost } from '@/lib/apiClient'
 import { userMessage } from '@/lib/userMessages'
+import { time12 } from '@/lib/courtInfo'
 
 interface Booking {
   id: string
@@ -183,7 +184,7 @@ export default function MyBookingsPage() {
                 <p style={{ fontSize: '12px', color: '#64748B', margin: '0 0 2px' }}>📍 {booking.court?.locations?.name || ''}</p>
                 {booking.slot && (
                   <p style={{ fontSize: '12px', color: '#64748B', margin: 0 }}>
-                    📅 {formatDate(booking.slot.slot_date)} · {booking.slot.start_time?.slice(0,5)} - {booking.slot.end_time?.slice(0,5)} · {COURT_TYPE_LABELS[booking.slot.court_type] || ''}
+                    📅 {formatDate(booking.slot.slot_date)} · {time12(booking.slot.start_time)} – {time12(booking.slot.end_time)} · {COURT_TYPE_LABELS[booking.slot.court_type] || ''}
                   </p>
                 )}
               </div>

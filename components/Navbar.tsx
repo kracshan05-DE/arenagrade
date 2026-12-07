@@ -19,9 +19,14 @@ export default function Navbar() {
 
   useEffect(() => {
     let alive = true
+    // getUser and the INITIAL_SESSION auth event both report the same user:
+    // fetch the profile once per user, not once per event.
+    let loadedFor: string | null | undefined
     const load = async (u: User | null) => {
-      if (!u) { setUser(null); setProfile(null); return }
+      if (!u) { loadedFor = null; setUser(null); setProfile(null); return }
       setUser(u)
+      if (loadedFor === u.id) return
+      loadedFor = u.id
       const { data } = await supabase.from('profiles').select('full_name, role').eq('id', u.id).maybeSingle()
       if (alive) setProfile(data ?? null)
     }

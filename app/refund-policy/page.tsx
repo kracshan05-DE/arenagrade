@@ -1,4 +1,7 @@
+import type { Metadata } from 'next'
 import BrandMark from '@/components/BrandMark'
+
+export const metadata: Metadata = { title: 'Refund policy' }
 
 export default function RefundPolicyPage() {
   return (
@@ -15,7 +18,7 @@ export default function RefundPolicyPage() {
             <span style={{ fontSize: '15px', fontWeight: '700', color: '#0F172A' }}>Arena<span style={{ color: 'var(--ag-primary)' }}>Grade</span></span>
           </div>
           <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#0F172A', margin: '0 0 6px', letterSpacing: '-0.02em' }}>Refund Policy</h1>
-          <p style={{ fontSize: '13px', color: '#64748B', margin: 0 }}>Last updated: August 2026</p>
+          <p style={{ fontSize: '13px', color: '#64748B', margin: 0 }}>Last updated: December 2026</p>
         </div>
 
         {/* Quick summary card */}
@@ -44,7 +47,7 @@ export default function RefundPolicyPage() {
           {[
             {
               title: '1. Cancellation More Than 24 Hours Before the Slot',
-              content: 'If you cancel your booking more than 24 hours before the scheduled start time of your slot, you are eligible for a full refund of the amount paid. The refund will be processed within 5–7 business days to your original payment method (credit card, eZ Cash, FriMi, mCash, or bank account).'
+              content: 'If you cancel your booking more than 24 hours before the scheduled start time of your slot, you are eligible for a full refund of the amount paid. Once your request is approved, the refund is paid by direct bank transfer (see Refund Processing below).'
             },
             {
               title: '2. Cancellation Less Than 24 Hours Before the Slot',

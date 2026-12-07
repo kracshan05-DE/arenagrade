@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import { supabase, getCurrentUser } from '@/lib/supabase'
 import Navbar from '@/components/Navbar'
+import { time12 } from '@/lib/courtInfo'
 
 // PayHere sends the customer here after paying, but this redirect proves
 // nothing. The page only shows what the server recorded after verifying
@@ -85,8 +86,8 @@ export default function SuccessPage() {
   const range = (b: Booking) => {
     const hrs = (b.booking_slots ?? []).map((x) => x.slots).filter((x): x is { start_time: string; end_time: string } => !!x)
       .sort((a, c) => a.start_time.localeCompare(c.start_time))
-    const start = (hrs[0]?.start_time ?? b.slots?.start_time ?? '').slice(0, 5)
-    const end = (hrs[hrs.length - 1]?.end_time ?? b.slots?.end_time ?? '').slice(0, 5)
+    const start = time12(hrs[0]?.start_time ?? b.slots?.start_time ?? '')
+    const end = time12(hrs[hrs.length - 1]?.end_time ?? b.slots?.end_time ?? '')
     return `${start} - ${end}${hrs.length > 1 ? ` (${hrs.length} hours)` : ''}`
   }
 

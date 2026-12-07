@@ -48,12 +48,10 @@ export const allowsMultiHour = (c: CourtLike) => (c.max_consecutive_slots ?? 1) 
 export function courtFacts(c: CourtLike) {
   const p = hourlyPrices(c)
   const lines: string[] = []
-  if (allowsMultiHour(c) && p.full) {
-    lines.push(`${lkr(p.full)} per hour · book 1 hour or ${c.max_consecutive_slots} consecutive hours`)
-  } else {
-    if (p.full) lines.push(`Full court ${lkr(p.full)} per hour`)
-    if (p.half) lines.push(`Half court ${lkr(p.half)} per hour (${c.weekend_full_court_only ? 'weekdays, ' : 'every day, '}before ${time12(c.half_court_cutoff ?? '14:00:00')})`)
-  }
+  // Courts without halves show one price; courts with halves show both.
+  if (p.full) lines.push(p.half ? `Full court ${lkr(p.full)} per hour` : `${lkr(p.full)} per hour`)
+  if (p.half) lines.push(`Half court ${lkr(p.half)} per hour (${c.weekend_full_court_only ? 'weekdays, ' : 'every day, '}before ${time12(c.half_court_cutoff ?? '14:00:00')})`)
+  if (allowsMultiHour(c)) lines.push(`Book 1 hour or up to ${c.max_consecutive_slots} hours in a row`)
   if (c.operating_start && c.operating_end) lines.push(`Open ${time12(c.operating_start)} – ${time12(c.operating_end)}`)
   return lines
 }
