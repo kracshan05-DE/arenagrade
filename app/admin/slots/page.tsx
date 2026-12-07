@@ -397,7 +397,8 @@ export default function AdminSlots() {
                 {bulkMode === 'add' ? (<>
                 • Generate slots based on court operating hours and pricing<br />
                 • Skip slots that already exist<br />
-                • Will NOT delete or overwrite any existing slots or bookings</>) : (<>
+                • Will NOT delete or overwrite any existing slots or bookings<br />
+                • Not usually needed: slots are added automatically every night, 60 days ahead</>) : (<>
                 • Remove free slots that have no booking or payment history<br />
                 • Create new slots from the court&apos;s current settings<br />
                 • Booked, held and blocked slots are kept exactly as they are</>)}

@@ -106,7 +106,7 @@ const h12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${
 function daySummary(d: DaySchedule | null | undefined, rowFn: (k: string, v: unknown) => string, sectionFn: (t: string, rows: string) => string) {
   if (!d) return { html: '', text: [] as string[], actions: [] as string[] }
   const actions = d.slot_horizon.filter((h) => h.days_left == null || h.days_left < SLOT_HORIZON_WARN_DAYS)
-    .map((h) => h.last_slot_date ? `${h.court}: slots end on ${h.last_slot_date} (${h.days_left} days). Generate more in Admin → Slots.` : `${h.court}: no slots generated.`)
+    .map((h) => h.last_slot_date ? `${h.court}: slots end on ${h.last_slot_date} (${h.days_left} days). The nightly slot job may have failed: check the incident list, or generate in Admin → Slots.` : `${h.court}: no slots generated.`)
   const p = d.played
   const empty = p.bookings === 0
   const occupancy = (c: DaySchedule['by_court'][number]) => c.bookable_hours ? `${Math.round((c.used_hours / c.bookable_hours) * 100)}%` : '—'
