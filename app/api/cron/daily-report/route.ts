@@ -3,7 +3,7 @@ import { db } from '@/lib/server/db'
 import { env } from '@/lib/server/env'
 import { correlationId, json } from '@/lib/server/http'
 import { sendEmail } from '@/lib/server/notify/email'
-import { dailyReportEmail } from '@/lib/server/notify/templates'
+import { dailyReportEmail, type DaySchedule } from '@/lib/server/notify/templates'
 import { recordEvent } from '@/lib/server/alerts'
 import { log } from '@/lib/server/log'
 import { isValidDay, latestCompletedReportDay, previousDay, reportWindow } from '@/lib/server/reportPeriod'
@@ -57,6 +57,10 @@ export async function GET(req: Request) {
       const window = { p_from: from.toISOString(), p_to: to.toISOString() }
       const report = await db().rpcAsService<Parameters<typeof dailyReportEmail>[0]>('report_daily', window)
       report.bookings_by_court = await db().rpcAsService<Record<string, unknown>>('report_bookings_by_court', window)
+      // Court time played on the day. Optional, so the report still goes out
+      // if migration 1300 has not been run yet.
+      report.day_schedule = await db().rpcAsService<DaySchedule>('report_day_schedule', { p_day: day })
+        .catch((e) => { log('warn', 'report_day_schedule_unavailable', { cid, error: (e as Error).message }); return null })
       const m = dailyReportEmail(report, day, env.siteUrl())
       const sent = await sendEmail({
         template: 'daily_report', to: recipients, subject: m.subject, html: m.html, text: m.text,

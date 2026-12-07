@@ -1,9 +1,10 @@
 // Daily report periods, in Asia/Colombo (UTC+05:30, no daylight saving).
-// Report day D covers [D-1 22:00, D 22:00) Colombo time, i.e.
-// [D-1 16:30Z, D 16:30Z). The report for D can run once D 22:00 has passed.
+// Report day D covers [D-1 23:00, D 23:00) Colombo time, i.e.
+// [D-1 17:30Z, D 17:30Z). The report for D can run once D 23:00 has passed
+// (the owner gets it at 11 PM, after the last court hour has ended).
 
 const OFFSET_MS = (5 * 60 + 30) * 60 * 1000
-const CUTOFF_HOUR = 22
+const CUTOFF_HOUR = 23
 
 const pad = (n: number) => n.toString().padStart(2, '0')
 const fmt = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`

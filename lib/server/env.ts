@@ -47,6 +47,13 @@ export const env = {
 
   /** Owner/admin phone for cancellation requests (existing PRANEETH_PHONE kept for compatibility). */
   adminPhone: () => opt('ADMIN_ALERT_PHONE') ?? opt('PRANEETH_PHONE'),
+  /**
+   * Phone(s) that get an SMS for every confirmed booking (the owner). Defaults
+   * to the admin phone; OWNER_BOOKING_SMS=off turns it off.
+   */
+  ownerBookingPhones: () => opt('OWNER_BOOKING_SMS') === 'off' ? [] :
+    (opt('OWNER_BOOKING_SMS_PHONES') ?? opt('ADMIN_ALERT_PHONE') ?? opt('PRANEETH_PHONE') ?? '')
+      .split(',').map((s) => s.trim()).filter(Boolean),
   /** WhatsApp number customers send bank details to for refunds. */
   refundWhatsapp: () => opt('REFUND_WHATSAPP_NUMBER') ?? opt('PRANEETH_PHONE'),
   /** Phone(s) for critical technical alerts — an independent channel from email. */

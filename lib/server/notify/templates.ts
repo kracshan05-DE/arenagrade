@@ -23,6 +23,8 @@ export const sms = {
     `Your ArenaGrade verification code is ${code}. It expires in 10 minutes. Do not share this code.`,
   bookingConfirmed: (b: BookingFacts) =>
     `ArenaGrade booking confirmed: ${clean(b.court_name)} - ${COURT_TYPE_LABEL[b.court_type] ?? 'Court'} on ${clean(b.slot_date, 10)} ${clean(b.start_time, 5)}-${clean(b.end_time, 5)}. Paid ${lkr(b.amount)}. Ref ${clean(b.reference, 40)}.`,
+  ownerNewBooking: (b: BookingFacts & { customer_phone?: string | null; hours?: number }) =>
+    `ArenaGrade new booking: ${clean(b.court_name, 40)} - ${COURT_TYPE_LABEL[b.court_type] ?? 'Court'}, ${clean(b.slot_date, 10)} ${clean(b.start_time, 5)}-${clean(b.end_time, 5)}. ${lkr(b.amount)} paid. ${clean(b.customer_name || 'Customer', 30)}${b.customer_phone ? ` ${clean(b.customer_phone, 15)}` : ''}. Ref ${clean(b.reference, 40)}`,
   paidNotConfirmed: (b: { reference: string; amount: string | number }) =>
     `ArenaGrade: we received your payment of ${lkr(b.amount)} (ref ${clean(b.reference, 40)}) after your 10-minute slot hold ended, so the booking was NOT confirmed. A full refund is being arranged; we will contact you.`,
   cancellationRequestToAdmin: (b: { customer_name: string | null; customer_phone: string | null; court_name: string | null; slot_date: string; start_time: string; end_time: string; reason: string | null }, siteUrl: string) =>
@@ -87,7 +89,44 @@ export function cancellationRejectedEmail(b: { court_name: string | null; slot_d
 }
 
 // ------------------------- Daily operations report --------------------------
-type Report = Record<string, Record<string, unknown>> & { period: { from: string; to: string } }
+export interface DaySchedule {
+  played: { bookings: number; hours: number; revenue_lkr: number; full_court_bookings: number; half_court_bookings: number }
+  by_court: { court: string; bookings: number; hours: number; revenue_lkr: number; used_hours: number; bookable_hours: number }[]
+  schedule: { start: string; end: string; court: string; court_type: string; status: string; customer: string; amount_lkr: number }[]
+  cancelled: { for_this_day: number; cancelled_today: number; cancelled_value_lkr: number }
+  tomorrow: { bookings: number; first_start: string | null }
+  slot_horizon: { court: string; last_slot_date: string | null; days_left: number | null }[]
+}
+type Report = Record<string, Record<string, unknown>> & { period: { from: string; to: string }; day_schedule?: DaySchedule | null }
+
+const SLOT_HORIZON_WARN_DAYS = 14
+const h12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
+
+/** "Today at the courts": what was played on the day, for the owner. */
+function daySummary(d: DaySchedule | null | undefined, rowFn: (k: string, v: unknown) => string, sectionFn: (t: string, rows: string) => string) {
+  if (!d) return { html: '', text: [] as string[], actions: [] as string[] }
+  const actions = d.slot_horizon.filter((h) => h.days_left == null || h.days_left < SLOT_HORIZON_WARN_DAYS)
+    .map((h) => h.last_slot_date ? `${h.court}: slots end on ${h.last_slot_date} (${h.days_left} days). Generate more in Admin → Slots.` : `${h.court}: no slots generated.`)
+  const p = d.played
+  const empty = p.bookings === 0
+  const occupancy = (c: DaySchedule['by_court'][number]) => c.bookable_hours ? `${Math.round((c.used_hours / c.bookable_hours) * 100)}%` : '—'
+  const html = sectionFn('TODAY AT THE COURTS', empty
+    ? `<tr><td style="padding:6px 0;color:#0F172A;font-size:13px;">No bookings were played today.</td></tr>`
+    : rowFn('Bookings played', `${p.bookings} (${p.full_court_bookings} full, ${p.half_court_bookings} half)`) + rowFn('Hours booked', p.hours) +
+      rowFn('Booking value', lkr(p.revenue_lkr)))
+    + (empty ? '' : sectionFn('BY COURT', d.by_court.map((c) => rowFn(c.court, `${c.bookings} booking(s) · ${c.hours} h · ${lkr(c.revenue_lkr)} · ${occupancy(c)} used`)).join('')))
+    + (empty ? '' : sectionFn("TODAY'S SCHEDULE", d.schedule.map((s) => rowFn(`${h12(s.start)}–${h12(s.end)} · ${s.court} (${COURT_TYPE_LABEL[s.court_type] ?? s.court_type})`,
+        `${s.customer} · ${lkr(s.amount_lkr)}${s.status === 'cancellation_requested' ? ' · cancellation requested' : ''}`)).join('')))
+    + sectionFn('CANCELLATIONS AND TOMORROW',
+      rowFn('Bookings for today that were cancelled', d.cancelled.for_this_day) +
+      rowFn('Cancelled today (any date)', `${d.cancelled.cancelled_today} (${lkr(d.cancelled.cancelled_value_lkr)})`) +
+      rowFn('Bookings tomorrow', d.tomorrow.bookings ? `${d.tomorrow.bookings}, first at ${h12(d.tomorrow.first_start ?? '00:00')}` : 'None yet') +
+      d.slot_horizon.map((h) => rowFn(`Slots open until · ${h.court}`, h.last_slot_date ?? 'none')).join(''))
+  const text = [empty ? 'No bookings were played today.' :
+    `Played today: ${p.bookings} booking(s), ${p.hours} h, ${lkr(p.revenue_lkr)}. ` + d.by_court.map((c) => `${c.court}: ${c.bookings} (${c.hours} h)`).join('; ') + '.',
+    `Cancelled today: ${d.cancelled.cancelled_today}. Tomorrow: ${d.tomorrow.bookings} booking(s).`]
+  return { html, text, actions }
+}
 
 export function dailyReportEmail(r: Report, periodLabel: string, siteUrl: string) {
   const n = (v: unknown) => Number(v ?? 0)
@@ -114,7 +153,9 @@ export function dailyReportEmail(r: Report, periodLabel: string, siteUrl: string
   const courts = (r.bookings_by_court ?? {}) as Record<string, Record<string, { count: number; lkr: number }>>
   const byCourt = Object.entries(courts).flatMap(([court, d]) =>
     Object.entries(d).map(([dur, v]) => row(`${court} · ${dur}`, `${n(v.count)} (${lkr(v.lkr)})`))).join('') || row('none', '—')
-  const quiet = n(b.created) === 0 && n(p.live_succeeded_count) === 0 && !actions.length
+  const today = daySummary(r.day_schedule, row, section)
+  actions.push(...today.actions)
+  const quiet = n(b.created) === 0 && n(p.live_succeeded_count) === 0 && !actions.length && !(r.day_schedule?.played.bookings)
 
   const html = shell(`
 <div style="background:#12263D;border-radius:14px;padding:24px;margin-bottom:12px;">
@@ -124,6 +165,7 @@ export function dailyReportEmail(r: Report, periodLabel: string, siteUrl: string
 <div style="background:${actions.length ? '#FEF2F2' : '#ECFDF5'};border:0.5px solid ${actions.length ? '#FECACA' : '#6EE7B7'};border-radius:12px;padding:16px 20px;margin-bottom:12px;">
 <p style="font-size:13px;font-weight:700;color:${actions.length ? '#991B1B' : '#065F46'};margin:0 0 6px;">${actions.length ? 'Action required' : 'No action required'}</p>
 ${actions.length ? `<ul style="margin:0;padding-left:18px;color:#7F1D1D;font-size:13px;line-height:1.6;">${actions.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : `<p style="margin:0;color:#065F46;font-size:13px;">${quiet ? 'There were no bookings, payments or incidents in this period.' : 'Everything reconciled.'}</p>`}</div>
+${today.html}
 ${section('PAYMENTS (LIVE, VERIFIED, DEDUPLICATED)',
     row('Successful payments', n(p.live_succeeded_count)) + row('Gross received', lkr(gross)) +
     row('Refunds completed in period', lkr(refunded)) + row('Net (gross − refunds completed)', lkr(gross - refunded)) +
@@ -151,6 +193,6 @@ ${section('ADMIN ACTIONS', kv(a.actions_by_type))}
 
   const text = [`ArenaGrade Daily Operations Report — ${periodLabel}`, actions.length ? `ACTION REQUIRED:\n- ${actions.join('\n- ')}` : 'No action required.',
     `Live payments: ${n(p.live_succeeded_count)}, gross ${lkr(gross)}, refunds completed ${lkr(refunded)}, net ${lkr(gross - refunded)}.`,
-    `Bookings created: ${n(b.created)}.`].join('\n\n')
+    ...today.text, `Bookings created: ${n(b.created)}.`].join('\n\n')
   return { subject: `ArenaGrade Daily Operations Report — ${periodLabel}`, html, text, actionCount: actions.length }
 }

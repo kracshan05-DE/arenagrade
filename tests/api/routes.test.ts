@@ -265,10 +265,14 @@ describe('PayHere notify (the only production path that confirms a booking)', ()
     expect(smsTo('94772223333')).toHaveLength(1)
     expect(emails()).toHaveLength(1)
     expect(emails()[0].headers['Idempotency-Key']).toBe(`email:booking_confirmed:${order}`)
+    // Owner alert (ADMIN_ALERT_PHONE in tests): exactly one SMS with the booking details.
+    expect(smsTo('94770000001')).toHaveLength(1)
+    expect(String(smsTo('94770000001')[0].body.message)).toMatch(/^ArenaGrade new booking: .*Full Court.*LKR 5,000 paid.*Ref /)
 
     const r2 = await payNotify(notifyRequest({ order, amount, paymentId: 'P1' }))
     expect(r2.status).toBe(200)
     expect(smsTo('94772223333')).toHaveLength(1)
+    expect(smsTo('94770000001')).toHaveLength(1) // retry: no second owner SMS
     expect((await db.su.query(`select count(*)::int n from public.bookings where idempotency_key = $1`, [order])).rows[0].n).toBe(1)
     const stored = (await db.su.query(`select payload from public.payment_events where order_id = $1`, [order])).rows[0].payload
     expect(JSON.stringify(stored)).not.toContain('JANE')
@@ -393,6 +397,9 @@ describe('daily report cron', () => {
     expect(firstEmails).toBeGreaterThanOrEqual(1) // today's report (+ yesterday catch-up)
     expect(emails()[0].body.to).toEqual(['owner@gmail.com', 'admin@gmail.com'])
     expect(String(emails()[0].body.subject)).toMatch(/^ArenaGrade Daily Operations Report — \d{4}-\d{2}-\d{2}$/)
+    // The owner summary for the day is included, and an empty day says so.
+    expect(String(emails()[0].body.html)).toContain('TODAY AT THE COURTS')
+    expect(String(emails()[0].body.text)).toContain('No bookings were played today.')
 
     const r2 = await (await dailyReport(cronReq())).json()
     expect(r2.results.every((x: { status: string }) => x.status === 'skipped_succeeded')).toBe(true)
