@@ -384,3 +384,12 @@ Coverage includes:
 **After launch (2 weeks)**
 - [ ] Read every daily report: integrity counts 0, no unresolved paid-but-unconfirmed payments
 - [ ] Weekly: PayHere settlements match the report's verified totals
+
+
+## Automatic slot generation (migration 1400)
+- Every night at 02:00 Sri Lanka time, pg_cron runs `extend_slot_horizon(60)` inside Supabase.
+- Each active court gets slots up to 60 days ahead, extending only forward from its last slot date (gaps left on purpose are not refilled).
+- Active recurring bookings are blocked on the new dates in the same transaction.
+- A court that fails (for example a missing price) is skipped and logged as an incident in the 11 PM email; the slot-horizon warning (under 14 days) is the backstop.
+- Check: `select * from cron.job where jobname = 'arenagrade-extend-slots';` and `select * from cron.job_run_details order by start_time desc limit 5;`
+- Stop: `select cron.unschedule('arenagrade-extend-slots');`
