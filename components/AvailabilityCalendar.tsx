@@ -62,12 +62,19 @@ export default function AvailabilityCalendar({ courtId, value, today, onChange, 
         const days = bookableDates(rows, Date.now())
         setLoaded({ key: `${month.y}-${pad(month.m + 1)}`, days, error: false })
         // First visit: if the chosen day has nothing left, jump to the next open day.
+        // If this month has none (for example a court that opens next month),
+        // move to the month of the first free slot and pick there.
         if (!autoPicked.current) {
-          autoPicked.current = true
-          if (!days.has(value)) {
-            const next = [...days].sort().find((d) => d >= value)
-            if (next) onChange(next)
-          }
+          if (days.has(value)) { autoPicked.current = true; return }
+          const next = [...days].sort().find((d) => d >= value)
+          if (next) { autoPicked.current = true; onChange(next); return }
+          supabase.from('slots').select('slot_date').eq('court_id', courtId).gt('slot_date', last)
+            .eq('status', 'available').order('slot_date').limit(1)
+            .then(({ data }) => {
+              const d = data?.[0]?.slot_date as string | undefined
+              if (cancelled || !d) { autoPicked.current = true; return }
+              setMonth({ y: +d.slice(0, 4), m: +d.slice(5, 7) - 1 }) // the next load picks the first open day there
+            })
         }
       })
       .catch(() => { if (!cancelled) setLoaded({ key: `${month.y}-${pad(month.m + 1)}`, days: null, error: true }) })
