@@ -13,6 +13,7 @@ import { setDbAdapterForTests } from '@/lib/server/db'
 import { POST as otpSend } from '@/app/api/otp/send/route'
 import { POST as otpVerify } from '@/app/api/otp/verify/route'
 import { POST as payInit } from '@/app/api/payments/initiate/route'
+import { RULES_VERSION } from '@/lib/arenaRules'
 import { POST as payNotify } from '@/app/api/payments/payhere/notify/route'
 import { POST as paySimulate } from '@/app/api/payments/simulate/route'
 import { POST as cancelBooking } from '@/app/api/bookings/[id]/cancel/route'
@@ -104,7 +105,7 @@ async function verifiedCustomer(phone = '0771234567') {
 }
 
 async function initiate(uid: string, slotId: string, extra: Record<string, unknown> = {}) {
-  const r = await payInit(req('/api/payments/initiate', { slotId, ...extra }, { uid }))
+  const r = await payInit(req('/api/payments/initiate', { slotId, rulesAccepted: true, ...extra }, { uid }))
   return { status: r.status, body: await r.json() }
 }
 
@@ -196,7 +197,7 @@ describe('payment initiation', () => {
     const s = await db.slot(court, colomboDate(3), '10:00', '11:00', 'full_court', { price: 4200 })
     const u = await verifiedCustomer()
     await db.hold(u, s)
-    const r = await payInit(req('/api/payments/initiate', { slotId: s, amount: '1.00', currency: 'USD' }, { uid: u, host: 'evil.example' }))
+    const r = await payInit(req('/api/payments/initiate', { slotId: s, rulesAccepted: true, amount: '1.00', currency: 'USD' }, { uid: u, host: 'evil.example' }))
     const body = await r.json()
     expect(r.status).toBe(200)
     expect(body.mode).toBe('payhere')
@@ -208,6 +209,22 @@ describe('payment initiation', () => {
     expect(f.return_url.startsWith(`${SITE}/booking/${s}/payment/success`)).toBe(true)
     expect(f.hash).toBe(md5U(MERCHANT + f.order_id + '4200.00' + 'LKR' + md5U(SECRET)))
     expect(JSON.stringify(body)).not.toContain(SECRET)
+  })
+
+  it('payment needs the arena rules ticked, and the agreed version is stored on the attempt', async () => {
+    const court = await db.court()
+    const s = await db.slot(court, colomboDate(3), '14:00', '15:00', 'full_court', { price: 3000 })
+    const u = await verifiedCustomer()
+    await db.hold(u, s)
+    const no = await payInit(req('/api/payments/initiate', { slotId: s }, { uid: u }))
+    expect(no.status).toBe(400)
+    expect((await no.json()).error).toBe('rules_not_accepted')
+    const notTrue = await payInit(req('/api/payments/initiate', { slotId: s, rulesAccepted: 'yes' }, { uid: u }))
+    expect(notTrue.status).toBe(400)
+    const ok = await initiate(u, s)
+    expect(ok.status).toBe(200)
+    const row = (await db.su.query(`select rules_accepted_at is not null as accepted, rules_version from public.payment_attempts where order_id = $1`, [ok.body.fields.order_id])).rows[0]
+    expect(row).toEqual({ accepted: true, rules_version: RULES_VERSION })
   })
 
   it('admin-only mode: customers get 403 booking_admin_only; an admin gets a PayHere sandbox checkout', async () => {

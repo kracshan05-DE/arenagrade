@@ -14,6 +14,7 @@ const NAV_ITEMS: { label: string; href: string; icon: IconName }[] = [
   { label: 'Products', href: '/admin/products', icon: 'bag' },
   { label: 'Portfolio', href: '/admin/portfolio', icon: 'image' },
   { label: 'Recurring', href: '/admin/recurring', icon: 'repeat' },
+  { label: 'Incidents', href: '/admin/incidents', icon: 'shield' },
 ]
 
 // Dashboard matches exactly; other sections also match their sub-pages.

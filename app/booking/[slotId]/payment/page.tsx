@@ -62,6 +62,7 @@ export default function PaymentPage() {
   const [error, setError] = useState('')
   const [timeLeft, setTimeLeft] = useState(0)
   const [processing, setProcessing] = useState(false)
+  const [rulesAccepted, setRulesAccepted] = useState(false)
   const [simOrder, setSimOrder] = useState<string | null>(null)
   const [payError, setPayError] = useState('')
   // Known even when the reservation is gone, so "Back to court" always works.
@@ -165,7 +166,7 @@ export default function PaymentPage() {
     if (!slot) return
     setProcessing(true)
     setPayError('')
-    const res = await apiPost<InitResponse & { error?: string }>('/api/payments/initiate', { slotId })
+    const res = await apiPost<InitResponse & { error?: string }>('/api/payments/initiate', { slotId, rulesAccepted })
     if (!res.ok) {
       if (res.data.error === 'phone_not_verified') { router.push(`/booking/${slotId}/verify`); return }
       setPayError(userMessage(res.data.error))
@@ -282,7 +283,7 @@ export default function PaymentPage() {
     if (saveError) { setNameError('Could not save your name. Please try again.'); return }
     setProfile((p) => (p ? { ...p, full_name: name } : p))
   }
-  const blocked = processing || timeLeft <= 0 || needsName
+  const blocked = processing || timeLeft <= 0 || needsName || !rulesAccepted
 
   return (
     <main style={{ minHeight: '100vh', background: '#F8FAFC', fontFamily: 'system-ui, sans-serif' }}>
@@ -427,6 +428,17 @@ export default function PaymentPage() {
             <p style={{ fontSize: '12px', color: '#991B1B', margin: 0 }}>{payError}</p>
           </div>
         )}
+
+        {/* Customers agree to the arena rules before paying; the server records the version. */}
+        <label style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', background: '#fff', border: `1px solid ${rulesAccepted ? '#6EE7B7' : '#CBD5E1'}`, borderRadius: '10px', padding: '12px 14px', marginBottom: '14px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={rulesAccepted} onChange={(e) => setRulesAccepted(e.target.checked)}
+            style={{ width: '20px', height: '20px', marginTop: '1px', flexShrink: 0, accentColor: 'var(--ag-primary)' }} />
+          <span style={{ fontSize: '14px', color: '#0F172A', lineHeight: 1.5 }}>
+            I have read and agree to the{' '}
+            <a href="/rules" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--ag-primary)', fontWeight: 600 }}>arena rules<span className="ag-sr-only"> (opens in a new tab)</span></a>,
+            including non-marking indoor shoes and using the court only during my booked time.
+          </span>
+        </label>
 
         {!simOrder ? (
           <button

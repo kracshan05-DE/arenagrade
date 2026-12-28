@@ -12,6 +12,7 @@ const MESSAGES: Record<string, string> = {
   too_many_holds: 'You already have 3 slots reserved. Complete or release one before reserving another.',
   hold_invalid_or_expiring: 'Your 10-minute reservation has ended or is about to end. Please go back and select the slot again.',
   phone_not_verified: 'Please verify your mobile number before paying.',
+  rules_not_accepted: 'Please read and agree to the arena rules before paying.',
   payments_unavailable: 'Online payment is temporarily unavailable. Please try again later.',
   rate_limited: 'Too many attempts. Please wait a little and try again.',
   invalid_phone: 'Enter a valid Sri Lankan mobile number (07XXXXXXXX).',
