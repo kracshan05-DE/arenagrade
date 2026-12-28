@@ -47,13 +47,17 @@ describe('recurring bookings on the 1-hour grid', () => {
     expect(again).toMatchObject({ created: 0, converted: 0, already_blocked: 2 })
   })
 
-  it('still creates a blocked slot when no slots exist yet, and reports a booked hour as a conflict', async () => {
+  it('blocks a day when its slots are generated later, and reports a booked hour as a conflict', async () => {
     const c = await court()
     const empty = colomboDate(4)
     const rec = await db.su.query(`insert into public.recurring_bookings (court_id, company_name, day_of_week, start_time, end_time, court_type, price_lkr, date_from, date_to)
       values ($1, 'Club', $2, '17:00', '19:00', 'full_court', 0, $3, $3) returning id`, [c, dow(empty), empty])
     const r = (await db.as<{ r: Record<string, unknown> }>('authenticated', admin, `select public.admin_generate_recurring_slots($1) as r`, [rec.rows[0].id]))[0].r
-    expect(r).toMatchObject({ created: 1, converted: 0 })
+    // No slots exist yet: nothing to block now. Generating the day applies it (migration 1500).
+    expect(r).toMatchObject({ created: 0, converted: 0 })
+    await gen(c, empty)
+    expect((await status(c, empty))['17:00']).toBe('blocked')
+    expect((await status(c, empty))['18:00']).toBe('blocked')
 
     const d = colomboDate(5)
     await gen(c, d)

@@ -7,6 +7,7 @@ import Navbar from '@/components/Navbar'
 import { allowsMultiHour, COURT_TYPE_LABEL, courtFacts, isWeekend, lkr, time12 } from '@/lib/courtInfo'
 import { effectiveStatus, hasStarted, indexByTime, runFrom as runOf, type SlotLite } from '@/lib/availability'
 import AvailabilityCalendar from '@/components/AvailabilityCalendar'
+import ArenaRules from '@/components/ArenaRules'
 import { useBookingMode } from '@/lib/useBookingMode'
 import BookingModeBanner from '@/components/BookingModeBanner'
 import CourtGallery from '@/components/CourtGallery'
@@ -53,6 +54,7 @@ export default function CourtPage() {
   const booking = useBookingMode()
   const [selectedStart, setSelectedStart] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [slotsLoading, setSlotsLoading] = useState(false)
   // Holiday marked by an admin as full court only (weekends come from the court setting).
   const [holiday, setHoliday] = useState<{ reason: string | null } | null>(null)
@@ -62,12 +64,19 @@ export default function CourtPage() {
 
   useEffect(() => {
     const loadCourt = async () => {
-      const { data } = await supabase
-        .from('courts')
-        .select(`*, locations(name, address, google_maps_url), sport_types(name), court_pricing(tier_name, time_from, time_to, price_lkr, applies_to)`)
-        .eq('id', courtId)
-        .single()
-      if (data) setCourt(data)
+      // One retry: a brief network or token-refresh hiccup should not show
+      // "Court not found" for a court that exists.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { data, error } = await supabase
+          .from('courts')
+          .select(`*, locations(name, address, google_maps_url), sport_types(name), court_pricing(tier_name, time_from, time_to, price_lkr, applies_to)`)
+          .eq('id', courtId)
+          .maybeSingle()
+        if (data) { setCourt(data); setLoadError(false); break }
+        if (!error) break // no such court (or inactive)
+        if (attempt === 1) setLoadError(true)
+        else await new Promise((r) => setTimeout(r, 800))
+      }
       setLoading(false)
     }
     loadCourt()
@@ -315,7 +324,17 @@ export default function CourtPage() {
   if (!court) {
     return (
       <div style={{ minHeight: '100vh', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui, sans-serif' }}>
-        <p style={{ color: '#64748B', fontSize: '14px' }}>Court not found.</p>
+        {loadError ? (
+          <div style={{ textAlign: 'center' }}>
+            <p style={{ color: '#334155', fontSize: '14px', margin: '0 0 12px' }}>Could not load this court. Please check your connection.</p>
+            <button onClick={() => window.location.reload()} className="ag-tap"
+              style={{ background: 'var(--ag-primary)', color: '#fff', border: 'none', borderRadius: '8px', padding: '10px 18px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p style={{ color: '#64748B', fontSize: '14px' }}>Court not found.</p>
+        )}
       </div>
     )
   }
@@ -382,6 +401,15 @@ export default function CourtPage() {
                   A full-court booking uses both halves. Half courts A and B can be booked by different groups at the same time.
                 </p>
               )}
+            </div>
+
+            <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: '14px', marginTop: '14px' }}>
+              <h2 style={{ fontSize: '12px', color: '#64748B', fontWeight: '600', letterSpacing: '0.04em', margin: '0 0 8px' }}>ARENA RULES</h2>
+              <p style={{ fontSize: '13px', color: '#334155', margin: '0 0 8px', lineHeight: 1.5 }}>
+                Non-marking indoor shoes are mandatory. No food, gum or glass bottles on the court. You agree to the rules when you pay.
+              </p>
+              <ArenaRules compact />
+              <a href="/rules" style={{ display: 'inline-block', marginTop: '8px', fontSize: '13px', color: 'var(--ag-primary)', fontWeight: 600 }}>Open the rules page</a>
             </div>
           </section>
 

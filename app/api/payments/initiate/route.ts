@@ -4,6 +4,7 @@ import { authenticate, correlationId, json, readJson, sameOrigin, unauthorized, 
 import { PAYHERE_CHECKOUT_URL, checkoutHash } from '@/lib/server/payhere'
 import { recordEvent } from '@/lib/server/alerts'
 import { COURT_TYPE_LABEL } from '@/lib/server/notify/templates'
+import { RULES_VERSION } from '@/lib/arenaRules'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -17,9 +18,11 @@ export async function POST(req: Request) {
   const auth = await authenticate(req)
   if (!auth) return unauthorized()
 
-  const body = await readJson<{ slotId?: unknown }>(req)
+  const body = await readJson<{ slotId?: unknown; rulesAccepted?: unknown }>(req)
   const slotId = typeof body?.slotId === 'string' ? body.slotId : ''
   if (!UUID.test(slotId)) return json({ error: 'invalid_input' }, 400)
+  // The customer must tick "I agree to the arena rules" before paying.
+  if (body?.rulesAccepted !== true) return json({ error: 'rules_not_accepted' }, 400)
 
   const merchantId = env.payhereMerchantId()
   const merchantSecret = env.payhereMerchantSecret()
@@ -39,6 +42,7 @@ export async function POST(req: Request) {
     const environment = payhereReady ? env.payhereMode() : 'test'
     const attempt = await db().rpcAsService<{ order_id: string; amount: string; currency: string; hold_expires_at: string }>(
       'payment_create_attempt', { p_user_id: auth.user.id, p_slot_id: slotId, p_provider: provider, p_environment: environment })
+    await db().rpcAsService('payment_accept_rules', { p_order_id: attempt.order_id, p_user_id: auth.user.id, p_version: RULES_VERSION })
 
     if (provider === 'simulator') {
       return json({ mode: 'simulation', order_id: attempt.order_id, amount: attempt.amount, hold_expires_at: attempt.hold_expires_at })

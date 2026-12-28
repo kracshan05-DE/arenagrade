@@ -6,6 +6,7 @@ const SITE = 'https://www.arenagrade.lk'
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages: MetadataRoute.Sitemap = [
     { url: `${SITE}/`, changeFrequency: 'daily', priority: 1 },
+    { url: `${SITE}/rules`, changeFrequency: 'yearly', priority: 0.5 },
     { url: `${SITE}/terms`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE}/privacy`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE}/refund-policy`, changeFrequency: 'yearly', priority: 0.2 },

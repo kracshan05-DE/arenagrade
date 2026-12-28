@@ -54,7 +54,7 @@ afterAll(async () => { await db?.close() })
 describe('pricing and idempotent slot generation', () => {
   it('The Solo Court: exactly 17 one-hour slots per day, 05:00–22:00, LKR 2,500 each', async () => {
     const d = colomboDate(10)
-    expect(await gen(solo, d, d)).toEqual({ court_id: solo, from: d, to: d, created: 17, already_existed: 0, skipped_overlap: 0 })
+    expect(await gen(solo, d, d)).toEqual({ court_id: solo, from: d, to: d, created: 17, already_existed: 0, skipped_overlap: 0, recurring: [] })
     const s = await slotsOn(solo, d)
     expect(s).toHaveLength(17)
     expect(s[0]).toMatchObject({ start_time: '05:00:00', end_time: '06:00:00', price: 2500 })

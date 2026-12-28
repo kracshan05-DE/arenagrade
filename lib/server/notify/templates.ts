@@ -128,6 +128,22 @@ function daySummary(d: DaySchedule | null | undefined, rowFn: (k: string, v: unk
   return { html, text, actions }
 }
 
+/** One line per kind of incident: "daily_report_failed × 8 (2026-10-17 → 2026-10-21)". */
+function groupIncidents(list: { severity: string; category: string; event: string; ref: string | null }[]) {
+  const m = new Map<string, { severity: string; category: string; event: string; count: number; refs: string[] }>()
+  for (const u of list) {
+    const k = `${u.severity}|${u.category}|${u.event}`
+    const g = m.get(k) ?? { severity: u.severity, category: u.category, event: u.event, count: 0, refs: [] }
+    g.count++
+    if (u.ref) g.refs.push(u.ref)
+    m.set(k, g)
+  }
+  return [...m.values()].map((g) => {
+    const refs = [...new Set(g.refs)].sort()
+    return { ...g, refs: refs.length === 0 ? '' : refs.length === 1 ? refs[0] : `${refs[0]} → ${refs[refs.length - 1]}` }
+  })
+}
+
 export function dailyReportEmail(r: Report, periodLabel: string, siteUrl: string) {
   const n = (v: unknown) => Number(v ?? 0)
   const p = r.payments, b = r.bookings, f = r.refunds, c = r.court_operations, i = r.integrity, t = r.technical, a = r.admin
@@ -141,7 +157,7 @@ export function dailyReportEmail(r: Report, periodLabel: string, siteUrl: string
   if (n(i.overlapping_active_slots) || n(i.confirmed_bookings_on_unbooked_slots) || n(i.booked_slots_without_live_booking))
     actions.push('Booking integrity check found inconsistencies — investigate immediately.')
   const unresolved = (t.unresolved_action_items as { severity: string; category: string; event: string; ref: string | null }[]) ?? []
-  if (unresolved.length) actions.push(`${unresolved.length} unresolved incident(s) need attention.`)
+  if (unresolved.length) actions.push(`${unresolved.length >= 50 ? '50 or more' : unresolved.length} unresolved incident(s) need attention (Admin → Incidents).`)
   if ((t.failed_jobs as unknown[])?.length) actions.push('A scheduled job failed recently.')
   if (n(t.sms_failed) || n(t.otp_sms_failed)) actions.push(`SMS failures: ${n(t.sms_failed)} notifications, ${n(t.otp_sms_failed)} OTP codes.`)
   if (n(t.email_failed)) actions.push(`${n(t.email_failed)} email(s) failed.`)
@@ -187,7 +203,7 @@ ${section('BOOKING INTEGRITY (MUST BE 0)', row('Overlapping active slots', n(i.o
     row('Live bookings on un-booked slots', n(i.confirmed_bookings_on_unbooked_slots)) + row('Booked slots without a booking', n(i.booked_slots_without_live_booking)))}
 ${section('TECHNICAL HEALTH', row('SMS accepted by provider / failed', `${n(t.sms_accepted)} / ${n(t.sms_failed)}`) +
     row('OTP SMS failed', n(t.otp_sms_failed)) + row('Emails failed', n(t.email_failed)) + kv(t.events_by_category))}
-${unresolved.length ? section('UNRESOLVED INCIDENTS', unresolved.map((u) => row(`${u.severity} · ${u.category}`, `${u.event}${u.ref ? ` (${u.ref})` : ''}`)).join('')) : ''}
+${unresolved.length ? section('UNRESOLVED INCIDENTS', groupIncidents(unresolved).map((g) => row(`${g.severity} · ${g.category}`, `${g.event} × ${g.count}${g.refs ? ` (${g.refs})` : ''}`)).join('') + row('Resolve in', 'Admin → Incidents')) : ''}
 ${section('ADMIN ACTIONS', kv(a.actions_by_type))}
 <p style="font-size:11px;color:#94A3B8;margin:8px 0 0;">"Accepted by provider" means Text.lk took the message, not that the handset received it. Details: ${escapeHtml(siteUrl)}/admin</p>`)
 

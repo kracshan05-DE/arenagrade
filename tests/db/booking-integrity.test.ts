@@ -325,7 +325,8 @@ describe('admin blocks and recurring generation', () => {
        values ($1, 'Acme Corp', 3, '18:00', '19:00', 'full_court', 4000, $2, $3) returning id`, [court, d1, d3])
     const r = await db.as<{ r: Record<string, unknown> }>('authenticated', admin,
       `select public.admin_generate_recurring_slots($1) as r`, [rec.rows[0].id])
-    expect(r[0].r).toMatchObject({ created: 1, converted: 1, conflict_dates: [d1] })
+    // d3 has no slots yet: it is blocked when its slots are generated (migration 1500).
+    expect(r[0].r).toMatchObject({ created: 0, converted: 1, conflict_dates: [d1], applied_until: d2 })
     expect((await db.slotRow(booked)).status).toBe('booked')
     expect((await db.slotRow(avail)).status).toBe('blocked')
   })

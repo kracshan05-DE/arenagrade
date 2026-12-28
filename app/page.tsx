@@ -480,6 +480,7 @@ export default function LandingPage() {
               <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '6px', fontSize: '13px' }}>
                 {[
                   { label: 'Book a court', href: '#book' },
+                  { label: 'Arena rules', href: '/rules' },
                   { label: 'Terms', href: '/terms' },
                   { label: 'Privacy', href: '/privacy' },
                   { label: 'Refund policy', href: '/refund-policy' },

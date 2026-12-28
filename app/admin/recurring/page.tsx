@@ -3,6 +3,9 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { rpcErrorCode } from '@/lib/apiClient'
+
+// Stored end date for recurring bookings with no end date.
+const NO_END_DATE = '2099-12-31'
 import { userMessage } from '@/lib/userMessages'
 
 interface Court {
@@ -86,11 +89,12 @@ export default function AdminRecurring() {
     if (error) {
       setMessage(userMessage(rpcErrorCode(error)))
     } else {
-      const r = data as { created: number; converted: number; already_blocked: number; conflict_dates: string[] }
+      const r = data as { created: number; converted: number; already_blocked: number; conflict_dates: string[]; applied_until?: string | null }
       const clashes = r.conflict_dates?.length
         ? ` ${r.conflict_dates.length} date(s) skipped because a customer booking exists: ${r.conflict_dates.join(', ')}.`
         : ''
-      setMessage(`Recurring slots for ${booking.company_name}: ${r.created} created, ${r.converted} blocked, ${r.already_blocked} already blocked.${clashes}`)
+      const until = r.applied_until ? ` Applied up to ${r.applied_until}; later days are blocked automatically as they are created.` : ''
+      setMessage(`Recurring slots for ${booking.company_name}: ${r.created} created, ${r.converted} blocked, ${r.already_blocked} already blocked.${clashes}${until}`)
     }
     setGenerating(false)
   }
@@ -224,8 +228,14 @@ export default function AdminRecurring() {
 
             <div>
               <label style={{ display: 'block', fontSize: '11px', color: '#64748B', marginBottom: '4px' }}>TO DATE *</label>
-              <input type="date" value={form.date_to} min={form.date_from || today} onChange={e => setForm({...form, date_to: e.target.value})}
-                style={{ width: '100%', border: '0.5px solid #CBD5E1', borderRadius: '8px', padding: '8px 10px', fontSize: '13px', boxSizing: 'border-box' }} />
+              <input type="date" value={form.date_to === NO_END_DATE ? '' : form.date_to} min={form.date_from || today}
+                disabled={form.date_to === NO_END_DATE} onChange={e => setForm({...form, date_to: e.target.value})}
+                style={{ width: '100%', border: '0.5px solid #CBD5E1', borderRadius: '8px', padding: '8px 10px', fontSize: '13px', boxSizing: 'border-box', opacity: form.date_to === NO_END_DATE ? 0.5 : 1 }} />
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#334155', marginTop: '6px', cursor: 'pointer' }}>
+                <input type="checkbox" checked={form.date_to === NO_END_DATE}
+                  onChange={e => setForm({...form, date_to: e.target.checked ? NO_END_DATE : ''})} />
+                No end date (keeps blocking every new day the system creates)
+              </label>
             </div>
 
             <div style={{ gridColumn: 'span 2' }}>
@@ -285,7 +295,7 @@ export default function AdminRecurring() {
                     <span style={{ fontSize: '12px', color: 'var(--ag-primary)', fontWeight: '600' }}>LKR {booking.price_lkr.toLocaleString()}</span>
                   </div>
                   <p style={{ fontSize: '12px', color: '#64748B', margin: '4px 0 0' }}>
-                    {booking.date_from} → {booking.date_to}
+                    {booking.date_from} → {booking.date_to === NO_END_DATE ? 'no end date' : booking.date_to}
                     {booking.notes && ` · ${booking.notes}`}
                   </p>
                 </div>
