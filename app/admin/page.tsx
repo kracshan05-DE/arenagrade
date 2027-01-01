@@ -37,6 +37,8 @@ export default function AdminDashboard() {
     total: 0, booked: 0, reserved: 0, blocked: 0, available: 0, revenue: 0
   })
   const [totalRevenue, setTotalRevenue] = useState(0)
+  const [onlineRevenue, setOnlineRevenue] = useState(0)
+  const [recurringRevenue, setRecurringRevenue] = useState(0)
   const [totalBookings, setTotalBookings] = useState(0)
   const [pendingCancellations, setPendingCancellations] = useState(0)
   const [recentBookings, setRecentBookings] = useState<RecentBooking[]>([])
@@ -51,13 +53,21 @@ export default function AdminDashboard() {
       { data: allBookings },
       { data: pendingData },
       { data: recent },
+      recurringPaid,
     ] = await Promise.all([
       supabase.from('bookings').select('total_lkr').eq('status', 'confirmed'),
       supabase.from('bookings').select('id').eq('status', 'cancellation_requested'),
       supabase.from('bookings').select('*').order('created_at', { ascending: false }).limit(5),
+      // Recurring sessions marked Paid (one row per session, never a booking row, so no double counting).
+      // If the table does not exist yet (migration pending) this returns an error and counts as 0.
+      supabase.from('recurring_payments').select('amount_lkr').eq('status', 'paid'),
     ])
 
-    setTotalRevenue(allBookings?.reduce((sum, b) => sum + (b.total_lkr || 0), 0) || 0)
+    const online = allBookings?.reduce((sum, b) => sum + (b.total_lkr || 0), 0) || 0
+    const recurring = recurringPaid.error ? 0 : (recurringPaid.data ?? []).reduce((sum, p) => sum + Number(p.amount_lkr || 0), 0)
+    setOnlineRevenue(online)
+    setRecurringRevenue(recurring)
+    setTotalRevenue(online + recurring)
     setTotalBookings(allBookings?.length || 0)
     setPendingCancellations(pendingData?.length || 0)
 
@@ -115,7 +125,8 @@ export default function AdminDashboard() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginBottom: '28px' }}>
         {[
           { label: 'Total Bookings', value: totalBookings, icon: '📊', color: '#7C3AED', bg: '#F5F3FF' },
-          { label: 'Total Revenue', value: `LKR ${totalRevenue.toLocaleString()}`, icon: '💵', color: '#B45309', bg: '#FEF3C7' },
+          { label: 'Total Revenue', value: `LKR ${totalRevenue.toLocaleString()}`, icon: '💵', color: '#B45309', bg: '#FEF3C7',
+            sub: `Online LKR ${onlineRevenue.toLocaleString()} · Recurring LKR ${recurringRevenue.toLocaleString()}` },
           { label: 'Pending Cancellations', value: pendingCancellations, icon: '⚠️', color: '#B91C1C', bg: '#FEE2E2', alert: pendingCancellations > 0 },
         ].map((card: any) => (
           <div key={card.label} style={{ background: '#fff', borderRadius: '12px', border: `0.5px solid ${card.alert ? '#FECACA' : '#E2E8F0'}`, padding: '18px', position: 'relative', overflow: 'hidden' }}>
@@ -124,6 +135,7 @@ export default function AdminDashboard() {
               <div>
                 <p style={{ fontSize: '11px', color: '#64748B', fontWeight: '500', letterSpacing: '0.04em', margin: '0 0 8px' }}>{card.label.toUpperCase()}</p>
                 <p style={{ fontSize: '22px', fontWeight: '800', color: card.color, margin: 0 }}>{card.value}</p>
+                {card.sub && <p style={{ fontSize: '11px', color: '#64748B', margin: '6px 0 0' }}>{card.sub}</p>}
               </div>
               <div style={{ width: '36px', height: '36px', background: card.bg, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px' }}>
                 {card.icon}

@@ -33,6 +33,8 @@ export const sms = {
     `ArenaGrade: your booking for ${clean(b.court_name)} on ${clean(b.slot_date, 10)} at ${clean(b.start_time, 5)} is cancelled. Refund of ${lkr(b.amount)} is pending: please WhatsApp your bank account details to ${clean(whatsapp, 20)}.`,
   cancellationRejected: (b: { court_name: string | null; slot_date: string; start_time: string }) =>
     `ArenaGrade: your cancellation request for ${clean(b.court_name)} on ${clean(b.slot_date, 10)} at ${clean(b.start_time, 5)} was reviewed. Your booking remains confirmed. Queries: info@arenagrade.lk`,
+  recurringUnpaid: (b: { name: string; court: string; date: string; start: string; end: string; amount: string | number }) =>
+    `ArenaGrade: ${clean(b.name, 40)} is NOT marked paid for ${clean(b.court, 40)} on ${clean(b.date, 10)} ${clean(b.start, 5)}-${clean(b.end, 5)} (${lkr(b.amount)}). Collect payment or mark it in Admin > Recurring.`,
   criticalAlert: (event: string, ref: string | null) =>
     `ArenaGrade ALERT: ${clean(event, 60)}${ref ? ` (ref ${clean(ref, 40)})` : ''}. Check the admin panel / daily report.`,
 }
@@ -97,7 +99,31 @@ export interface DaySchedule {
   tomorrow: { bookings: number; first_start: string | null }
   slot_horizon: { court: string; last_slot_date: string | null; days_left: number | null }[]
 }
-type Report = Record<string, Record<string, unknown>> & { period: { from: string; to: string }; day_schedule?: DaySchedule | null }
+export interface RecurringDay {
+  sessions: { name: string; court: string; start: string; end: string; needs_payment: boolean; status: 'paid' | 'unpaid'; amount_lkr: number }[]
+  paid_for_day_lkr: number
+  unpaid_count: number
+  unpaid_lkr: number
+  received_in_period_lkr: number
+  received_in_period_count: number
+}
+type Report = Record<string, Record<string, unknown>> & {
+  period: { from: string; to: string }; day_schedule?: DaySchedule | null; recurring?: RecurringDay | null
+}
+
+/** Recurring sessions (paid offline): separate from online bookings, so nothing is counted twice. */
+function recurringSummary(r: RecurringDay | null | undefined, rowFn: (k: string, v: unknown) => string, sectionFn: (t: string, rows: string) => string) {
+  if (!r) return { html: '', text: [] as string[], actions: [] as string[] }
+  const actions = r.unpaid_count ? [`${r.unpaid_count} recurring session(s) today not marked paid (${lkr(r.unpaid_lkr)}). Admin → Recurring → Payments.`] : []
+  const html = sectionFn('RECURRING SESSIONS (PAID OFFLINE)',
+    (r.sessions.length ? r.sessions.map((s) => rowFn(`${h12(s.start)}–${h12(s.end)} · ${s.court} · ${s.name}`,
+      s.needs_payment ? `${s.status === 'paid' ? 'Paid' : 'UNPAID'} · ${lkr(s.amount_lkr)}` : 'No charge')).join('')
+      : rowFn('Sessions today', 'None')) +
+    rowFn('Paid for today\'s sessions', lkr(r.paid_for_day_lkr)) +
+    rowFn('Payments recorded since last report', `${r.received_in_period_count} (${lkr(r.received_in_period_lkr)})`))
+  const text = [`Recurring sessions today: ${r.sessions.length}, paid ${lkr(r.paid_for_day_lkr)}, unpaid ${r.unpaid_count}.`]
+  return { html, text, actions }
+}
 
 const SLOT_HORIZON_WARN_DAYS = 14
 const h12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
@@ -171,6 +197,8 @@ export function dailyReportEmail(r: Report, periodLabel: string, siteUrl: string
     Object.entries(d).map(([dur, v]) => row(`${court} · ${dur}`, `${n(v.count)} (${lkr(v.lkr)})`))).join('') || row('none', '—')
   const today = daySummary(r.day_schedule, row, section)
   actions.push(...today.actions)
+  const rec = recurringSummary(r.recurring, row, section)
+  actions.push(...rec.actions)
   const quiet = n(b.created) === 0 && n(p.live_succeeded_count) === 0 && !actions.length && !(r.day_schedule?.played.bookings)
 
   const html = shell(`
@@ -182,6 +210,7 @@ export function dailyReportEmail(r: Report, periodLabel: string, siteUrl: string
 <p style="font-size:13px;font-weight:700;color:${actions.length ? '#991B1B' : '#065F46'};margin:0 0 6px;">${actions.length ? 'Action required' : 'No action required'}</p>
 ${actions.length ? `<ul style="margin:0;padding-left:18px;color:#7F1D1D;font-size:13px;line-height:1.6;">${actions.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : `<p style="margin:0;color:#065F46;font-size:13px;">${quiet ? 'There were no bookings, payments or incidents in this period.' : 'Everything reconciled.'}</p>`}</div>
 ${today.html}
+${rec.html}
 ${section('PAYMENTS (LIVE, VERIFIED, DEDUPLICATED)',
     row('Successful payments', n(p.live_succeeded_count)) + row('Gross received', lkr(gross)) +
     row('Refunds completed in period', lkr(refunded)) + row('Net (gross − refunds completed)', lkr(gross - refunded)) +
@@ -209,6 +238,6 @@ ${section('ADMIN ACTIONS', kv(a.actions_by_type))}
 
   const text = [`ArenaGrade Daily Operations Report — ${periodLabel}`, actions.length ? `ACTION REQUIRED:\n- ${actions.join('\n- ')}` : 'No action required.',
     `Live payments: ${n(p.live_succeeded_count)}, gross ${lkr(gross)}, refunds completed ${lkr(refunded)}, net ${lkr(gross - refunded)}.`,
-    ...today.text, `Bookings created: ${n(b.created)}.`].join('\n\n')
+    ...today.text, ...rec.text, `Bookings created: ${n(b.created)}.`].join('\n\n')
   return { subject: `ArenaGrade Daily Operations Report — ${periodLabel}`, html, text, actionCount: actions.length }
 }

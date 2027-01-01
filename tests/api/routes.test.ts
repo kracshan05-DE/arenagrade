@@ -20,6 +20,7 @@ import { POST as cancelBooking } from '@/app/api/bookings/[id]/cancel/route'
 import { POST as adminDecision } from '@/app/api/admin/bookings/[id]/decision/route'
 import { POST as adminRefund } from '@/app/api/admin/refunds/[id]/route'
 import { GET as dailyReport } from '@/app/api/cron/daily-report/route'
+import { GET as recurringReminders } from '@/app/api/cron/recurring-reminders/route'
 import { GET as health } from '@/app/api/health/route'
 
 const SITE = 'https://arenagrade.test'
@@ -470,5 +471,47 @@ describe('two-hour Solo Court reservation through the API', () => {
     const msg = smsTo('94775556666')[0].body.message as string
     expect(msg).toContain('18:00-20:00')
     expect(msg).toContain('5,000')
+  })
+})
+
+describe('recurring unpaid reminder cron', () => {
+  const cronReq = (auth = `Bearer ${BASE_ENV.CRON_SECRET}`) =>
+    new Request(`${SITE}/api/cron/recurring-reminders`, { headers: auth ? { authorization: auth } : {} })
+
+  it('rejects calls without the cron secret', async () => {
+    expect((await recurringReminders(cronReq(''))).status).toBe(401)
+  })
+
+  it('texts the admin once per unpaid session starting within the hour, and not after it is paid', async () => {
+    const court = await db.court({ hasHalf: false })
+    // A priced weekly session starting ~40 minutes from now (Colombo time), on the calendar.
+    const t = (await db.su.query(`select (x)::date::text d, to_char(x, 'HH24:MI') s, to_char(x + interval '1 hour', 'HH24:MI') e,
+        extract(dow from x)::int dow from (select date_trunc('minute', public.colombo_now()) + interval '40 minutes' x) y`)).rows[0]
+    const mk = async (name: string, price: number) => {
+      const id = (await db.su.query(`insert into public.recurring_bookings (court_id, company_name, day_of_week, start_time, end_time, court_type, price_lkr, date_from, date_to, is_active)
+        values ($1, $2, $3, $4, $5, 'full_court', $6, $7::date - 7, '2099-12-31', true) returning id`, [court, name, t.dow, t.s, t.e, price, t.d])).rows[0].id as string
+      await db.su.query(`insert into public.slots (court_id, slot_date, start_time, end_time, court_type, status, price_lkr, internal_reason)
+        values ($1, $2, $3, $4, 'full_court', 'blocked', 0, $5) on conflict do nothing`, [court, t.d, t.s, t.e, name])
+      return id
+    }
+    const wso2 = await mk('WSO2', 15000)
+    await mk('Academy', 0) // no charge: never reminded
+
+    const r1 = await (await recurringReminders(cronReq())).json()
+    expect(r1).toEqual({ due: 1, sent: 1 })
+    const msgs = smsTo('94770000001')
+    expect(msgs).toHaveLength(1)
+    expect(String(msgs[0].body.message)).toContain('WSO2 is NOT marked paid')
+    expect(String(msgs[0].body.message)).toContain('15,000')
+
+    // Cron runs again (every 5 min, or a duplicate delivery): no second SMS for the same session.
+    const r2 = await (await recurringReminders(cronReq())).json()
+    expect(r2).toEqual({ due: 1, sent: 0 })
+    expect(smsTo('94770000001')).toHaveLength(1)
+
+    // Once marked paid it is no longer due.
+    const admin = await db.user({ role: 'super_admin' })
+    await db.as('authenticated', admin, `select public.admin_set_recurring_payment($1, $2::date, 'paid', null, null)`, [wso2, t.d])
+    expect(await (await recurringReminders(cronReq())).json()).toEqual({ due: 0, sent: 0 })
   })
 })

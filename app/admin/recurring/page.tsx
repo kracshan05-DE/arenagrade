@@ -7,6 +7,7 @@ import { rpcErrorCode } from '@/lib/apiClient'
 // Stored end date for recurring bookings with no end date.
 const NO_END_DATE = '2099-12-31'
 import { userMessage } from '@/lib/userMessages'
+import RecurringPayments from '@/components/admin/RecurringPayments'
 
 interface Court {
   id: string
@@ -58,6 +59,7 @@ export default function AdminRecurring() {
   const [form, setForm] = useState({ ...emptyForm })
   const [message, setMessage] = useState('')
   const [generating, setGenerating] = useState(false)
+  const [paymentsReload, setPaymentsReload] = useState(0)
 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' })
 
@@ -134,8 +136,28 @@ export default function AdminRecurring() {
 
   const deleteBooking = async (id: string) => {
     if (!confirm('Delete this recurring booking? Existing blocked slots will remain — you need to unblock them manually from the Slots page.')) return
-    await supabase.from('recurring_bookings').delete().eq('id', id)
+    const { error } = await supabase.from('recurring_bookings').delete().eq('id', id)
+    if (error) {
+      // Payment history is kept permanently, so a booking with payments cannot be deleted.
+      setMessage(error.code === '23503'
+        ? 'This booking has payment history, so it cannot be deleted. Use Deactivate instead — its history and revenue stay intact.'
+        : 'Error: ' + error.message)
+      return
+    }
     await loadBookings()
+    setPaymentsReload((n) => n + 1)
+  }
+
+  const editPrice = async (booking: RecurringBooking) => {
+    const input = prompt(`Price per session for ${booking.company_name} (LKR). Use 0 for no charge.\nSessions already marked Paid keep their recorded amount.`, String(booking.price_lkr ?? 0))
+    if (input === null) return
+    const price = Number(input.replace(/,/g, ''))
+    if (!Number.isFinite(price) || price < 0) { setMessage('Error: enter a price of 0 or more.'); return }
+    const { error } = await supabase.from('recurring_bookings').update({ price_lkr: price }).eq('id', booking.id)
+    if (error) { setMessage('Error: ' + error.message); return }
+    setMessage(`Price for ${booking.company_name} set to LKR ${price.toLocaleString()}.`)
+    await loadBookings()
+    setPaymentsReload((n) => n + 1)
   }
 
   return (
@@ -156,6 +178,8 @@ export default function AdminRecurring() {
           <p style={{ fontSize: '13px', color: '#065F46', margin: 0 }}>{message}</p>
         </div>
       )}
+
+      <RecurringPayments reloadKey={paymentsReload} />
 
       {/* Info box */}
       <div style={{ background: '#EFF6FF', border: '0.5px solid #BFDBFE', borderRadius: '10px', padding: '14px 16px', marginBottom: '20px' }}>
@@ -303,6 +327,10 @@ export default function AdminRecurring() {
                   <button onClick={() => generateSlots(booking)} disabled={generating}
                     style={{ background: '#EFF6FF', color: '#1D4ED8', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
                     🔄 Regenerate
+                  </button>
+                  <button onClick={() => editPrice(booking)}
+                    style={{ background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
+                    Edit price
                   </button>
                   <button onClick={() => toggleActive(booking)}
                     style={{ background: booking.is_active ? '#FEE2E2' : '#ECFDF5', color: booking.is_active ? '#DC2626' : '#065F46', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
