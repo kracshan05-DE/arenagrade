@@ -13,6 +13,8 @@ beforeEach(async () => { db = await TestDb.create(); admin = await db.user({ rol
 afterEach(async () => { await db.close() })
 
 async function courts() {
+  // The script was written on 28 Dec 2026; pin "today" there so the fixed dates below stay in the future.
+  await db.su.query(`create or replace function public.colombo_now() returns timestamp language sql stable set search_path = '' as $$ select timestamp '2026-12-28 12:00' $$`)
   await db.su.query(`insert into public.courts (id, name, has_half_court, half_court_cutoff, operating_start, operating_end, slot_duration_hrs, max_consecutive_slots, is_active)
     values ($1, 'St. Mary''s Basketball Arena by ArenaGrade', true, '14:00', '07:00', '23:00', 1, 2, true),
            ($2, 'The Solo Court', false, null, '05:00', '22:00', 1, 2, true)`, [SM, SOLO])

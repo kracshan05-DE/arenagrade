@@ -71,4 +71,9 @@ export const env = {
     opt('PAYMENT_SIMULATION') === 'enabled' && !isProduction() && opt('PAYHERE_MODE') !== 'live',
 
   cronSecret: () => opt('CRON_SECRET'),
+  // Bank transfer details shown in client payment reminders, e.g.
+  // "ARENA GRADE (PVT) LTD, <bank>, <branch>, A/C <number>". Not a secret, but kept out of the code.
+  paymentBankDetails: () => opt('PAYMENT_BANK_DETAILS'),
+  // Where clients send the transfer slip (WhatsApp). Falls back to the refund number.
+  paymentSlipWhatsapp: () => opt('PAYMENT_SLIP_WHATSAPP') ?? opt('REFUND_WHATSAPP_NUMBER') ?? opt('PRANEETH_PHONE'),
 }

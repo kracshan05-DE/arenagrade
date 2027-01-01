@@ -7,6 +7,8 @@ import { rpcErrorCode } from '@/lib/apiClient'
 // Stored end date for recurring bookings with no end date.
 const NO_END_DATE = '2099-12-31'
 import { userMessage } from '@/lib/userMessages'
+import RecurringPayments from '@/components/admin/RecurringPayments'
+import { normalizeSriLankanMobile } from '@/lib/phone'
 
 interface Court {
   id: string
@@ -27,6 +29,8 @@ interface RecurringBooking {
   date_to: string
   notes: string
   is_active: boolean
+  contact_name?: string | null
+  contact_phone?: string | null
   created_at: string
 }
 
@@ -58,6 +62,7 @@ export default function AdminRecurring() {
   const [form, setForm] = useState({ ...emptyForm })
   const [message, setMessage] = useState('')
   const [generating, setGenerating] = useState(false)
+  const [paymentsReload, setPaymentsReload] = useState(0)
 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' })
 
@@ -134,8 +139,47 @@ export default function AdminRecurring() {
 
   const deleteBooking = async (id: string) => {
     if (!confirm('Delete this recurring booking? Existing blocked slots will remain — you need to unblock them manually from the Slots page.')) return
-    await supabase.from('recurring_bookings').delete().eq('id', id)
+    const { error } = await supabase.from('recurring_bookings').delete().eq('id', id)
+    if (error) {
+      // Payment history is kept permanently, so a booking with payments cannot be deleted.
+      setMessage(error.code === '23503'
+        ? 'This booking has payment history, so it cannot be deleted. Use Deactivate instead — its history and revenue stay intact.'
+        : 'Error: ' + error.message)
+      return
+    }
     await loadBookings()
+    setPaymentsReload((n) => n + 1)
+  }
+
+  const editContact = async (booking: RecurringBooking) => {
+    const name = prompt(`Contact person for ${booking.company_name} (used in payment reminders). Leave empty to use the company name.`, booking.contact_name ?? '')
+    if (name === null) return
+    const phoneIn = prompt('Contact mobile number (07XXXXXXXX). Leave empty for none.', booking.contact_phone ?? '')
+    if (phoneIn === null) return
+    let phone: string | null = null
+    if (phoneIn.trim()) {
+      const n = normalizeSriLankanMobile(phoneIn)
+      if (!n) { setMessage('Error: enter a Sri Lankan mobile number like 0771234567.'); return }
+      phone = n.local
+    }
+    const { error } = await supabase.from('recurring_bookings')
+      .update({ contact_name: name.trim().slice(0, 80) || null, contact_phone: phone }).eq('id', booking.id)
+    if (error) { setMessage(error.message.includes('contact_') ? 'Contact details need the latest database update first.' : 'Error: ' + error.message); return }
+    setMessage(`Contact for ${booking.company_name} saved.`)
+    await loadBookings()
+    setPaymentsReload((n) => n + 1)
+  }
+
+  const editPrice = async (booking: RecurringBooking) => {
+    const input = prompt(`Price per session for ${booking.company_name} (LKR). Use 0 for no charge.\nSessions already marked Paid keep their recorded amount.`, String(booking.price_lkr ?? 0))
+    if (input === null) return
+    const price = Number(input.replace(/,/g, ''))
+    if (!Number.isFinite(price) || price < 0) { setMessage('Error: enter a price of 0 or more.'); return }
+    const { error } = await supabase.from('recurring_bookings').update({ price_lkr: price }).eq('id', booking.id)
+    if (error) { setMessage('Error: ' + error.message); return }
+    setMessage(`Price for ${booking.company_name} set to LKR ${price.toLocaleString()}.`)
+    await loadBookings()
+    setPaymentsReload((n) => n + 1)
   }
 
   return (
@@ -156,6 +200,8 @@ export default function AdminRecurring() {
           <p style={{ fontSize: '13px', color: '#065F46', margin: 0 }}>{message}</p>
         </div>
       )}
+
+      <RecurringPayments reloadKey={paymentsReload} />
 
       {/* Info box */}
       <div style={{ background: '#EFF6FF', border: '0.5px solid #BFDBFE', borderRadius: '10px', padding: '14px 16px', marginBottom: '20px' }}>
@@ -297,12 +343,21 @@ export default function AdminRecurring() {
                   <p style={{ fontSize: '12px', color: '#64748B', margin: '4px 0 0' }}>
                     {booking.date_from} → {booking.date_to === NO_END_DATE ? 'no end date' : booking.date_to}
                     {booking.notes && ` · ${booking.notes}`}
+                    {booking.contact_phone && ` · 📞 ${booking.contact_name ? booking.contact_name + ' ' : ''}${booking.contact_phone}`}
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '320px' }}>
                   <button onClick={() => generateSlots(booking)} disabled={generating}
                     style={{ background: '#EFF6FF', color: '#1D4ED8', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
                     🔄 Regenerate
+                  </button>
+                  <button onClick={() => editContact(booking)}
+                    style={{ background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
+                    Edit contact
+                  </button>
+                  <button onClick={() => editPrice(booking)}
+                    style={{ background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
+                    Edit price
                   </button>
                   <button onClick={() => toggleActive(booking)}
                     style={{ background: booking.is_active ? '#FEE2E2' : '#ECFDF5', color: booking.is_active ? '#DC2626' : '#065F46', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>

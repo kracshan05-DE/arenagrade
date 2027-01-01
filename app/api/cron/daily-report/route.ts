@@ -3,7 +3,7 @@ import { db } from '@/lib/server/db'
 import { env } from '@/lib/server/env'
 import { correlationId, json } from '@/lib/server/http'
 import { sendEmail } from '@/lib/server/notify/email'
-import { dailyReportEmail, type DaySchedule } from '@/lib/server/notify/templates'
+import { dailyReportEmail, type DaySchedule, type RecurringDay } from '@/lib/server/notify/templates'
 import { recordEvent } from '@/lib/server/alerts'
 import { log } from '@/lib/server/log'
 import { isValidDay, latestCompletedReportDay, previousDay, reportWindow } from '@/lib/server/reportPeriod'
@@ -61,6 +61,9 @@ export async function GET(req: Request) {
       // if migration 1300 has not been run yet.
       report.day_schedule = await db().rpcAsService<DaySchedule>('report_day_schedule', { p_day: day })
         .catch((e) => { log('warn', 'report_day_schedule_unavailable', { cid, error: (e as Error).message }); return null })
+      // Recurring (offline-paid) sessions. Optional until migration 1600 is run.
+      report.recurring = await db().rpcAsService<RecurringDay>('report_recurring_day', { p_day: day })
+        .catch((e) => { log('warn', 'report_recurring_day_unavailable', { cid, error: (e as Error).message }); return null })
       const m = dailyReportEmail(report, day, env.siteUrl())
       const sent = await sendEmail({
         template: 'daily_report', to: recipients, subject: m.subject, html: m.html, text: m.text,
