@@ -21,6 +21,7 @@ import { POST as adminDecision } from '@/app/api/admin/bookings/[id]/decision/ro
 import { POST as adminRefund } from '@/app/api/admin/refunds/[id]/route'
 import { GET as dailyReport } from '@/app/api/cron/daily-report/route'
 import { GET as recurringReminders } from '@/app/api/cron/recurring-reminders/route'
+import { POST as clientReminder } from '@/app/api/admin/recurring-reminder/route'
 import { GET as health } from '@/app/api/health/route'
 
 const SITE = 'https://arenagrade.test'
@@ -513,5 +514,44 @@ describe('recurring unpaid reminder cron', () => {
     const admin = await db.user({ role: 'super_admin' })
     await db.as('authenticated', admin, `select public.admin_set_recurring_payment($1, $2::date, 'paid', null, null)`, [wso2, t.d])
     expect(await (await recurringReminders(cronReq())).json()).toEqual({ due: 0, sent: 0 })
+  })
+})
+
+describe('client payment reminder (admin button)', () => {
+  it('sends the SMS once, gives a WhatsApp link, and refuses non-admins and paid sessions', async () => {
+    process.env.PAYMENT_BANK_DETAILS = 'ARENA GRADE (PVT) LTD, Test Bank, A/C 000111'
+    process.env.PAYMENT_SLIP_WHATSAPP = '0770000001'
+    const court = await db.court({ hasHalf: false })
+    const date = '2027-03-02'
+    const id = (await db.su.query(`insert into public.recurring_bookings (court_id, company_name, day_of_week, start_time, end_time, court_type, price_lkr, date_from, date_to, is_active, contact_name, contact_phone)
+      values ($1, 'WSO2', extract(dow from $2::date)::int, '17:00', '20:00', 'full_court', 15000, $2::date - 7, '2099-12-31', true, 'Nimal', '0771239999') returning id`, [court, date])).rows[0].id as string
+    const admin = await db.user({ role: 'super_admin' })
+    const call = (channel: string, uid = admin) => clientReminder(req('/api/admin/recurring-reminder', { recurring_id: id, date, channel }, { uid }))
+
+    const sms1 = await call('sms')
+    const b1 = await sms1.json()
+    expect(sms1.status).toBe(200)
+    expect(b1).toMatchObject({ ok: true, channel: 'sms', reminder_count: 1 })
+    expect(b1.message).toContain('Hi Nimal, payment of LKR 15,000')
+    expect(b1.message).toContain('Tue 2 Mar, 17:00-20:00')
+    expect(b1.message).toContain('ARENA GRADE (PVT) LTD, Test Bank')
+    expect(b1.message).toContain('Send the slip to 0770000001')
+    expect(smsTo('94771239999')).toHaveLength(1)
+    // A double click within 10 minutes does not send a second SMS.
+    expect((await call('sms')).status).toBe(409)
+    expect(smsTo('94771239999')).toHaveLength(1)
+
+    const wa = await (await call('whatsapp')).json()
+    expect(wa.whatsapp_url).toMatch(/^https:\/\/wa\.me\/94771239999\?text=ArenaGrade%3A%20Hi%20Nimal/)
+    expect(wa.reminder_count).toBe(2)
+    expect(smsTo('94771239999')).toHaveLength(1)
+
+    const customer = await db.user()
+    expect((await call('copy', customer)).status).toBe(403)
+    await db.as('authenticated', admin, `select public.admin_set_recurring_payment($1, $2::date, 'paid', null, null)`, [id, date])
+    expect(await (await call('copy')).json()).toEqual({ error: 'already_paid' })
+
+    delete process.env.PAYMENT_BANK_DETAILS
+    expect(await (await call('copy')).json()).toEqual({ error: 'bank_details_not_set' })
   })
 })

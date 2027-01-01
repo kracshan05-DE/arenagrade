@@ -5,7 +5,7 @@
 // session is never counted twice in revenue).
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { rpcErrorCode } from '@/lib/apiClient'
+import { apiPost, rpcErrorCode } from '@/lib/apiClient'
 
 interface Occurrence {
   recurring_id: string
@@ -24,6 +24,9 @@ interface Occurrence {
   updated_at: string | null
   updated_by_name: string | null
   note: string | null
+  contact_phone: string | null
+  reminder_count: number
+  last_reminded_at: string | null
 }
 
 interface HistoryEvent {
@@ -41,6 +44,14 @@ const ERRORS: Record<string, string> = {
   invalid_amount: 'Enter an amount of 0 or more.',
   recurring_not_found: 'This recurring booking no longer exists.',
   forbidden: 'Only admins can change payments.',
+  no_contact_phone: 'Add the client\'s phone first: Edit contact on the booking below.',
+  invalid_contact_phone: 'The client\'s phone is not a valid Sri Lankan mobile number. Fix it with Edit contact.',
+  already_paid: 'This session is already marked paid.',
+  no_charge: 'This booking has no price, so there is nothing to collect.',
+  bank_details_not_set: 'Bank details for reminders are not set yet (PAYMENT_BANK_DETAILS in Vercel).',
+  sms_failed: 'The SMS could not be sent. Try WhatsApp or Copy.',
+  sms_already_sent: 'An SMS was already sent for this session in the last 10 minutes.',
+  sms_not_configured: 'SMS is not configured.',
 }
 
 function colomboToday(offsetDays = 0) {
@@ -61,6 +72,8 @@ export default function RecurringPayments({ reloadKey = 0 }: { reloadKey?: numbe
   const [busy, setBusy] = useState<string | null>(null)
   const [openHistory, setOpenHistory] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryEvent[]>([])
+  const [remindOpen, setRemindOpen] = useState<string | null>(null)
+  const [draft, setDraft] = useState<{ key: string; text: string; note: string } | null>(null)
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.rpc('admin_recurring_occurrences', { p_from: from, p_to: to })
@@ -111,6 +124,30 @@ export default function RecurringPayments({ reloadKey = 0 }: { reloadKey?: numbe
     setOpenHistory(k); setHistory([])
     const { data } = await supabase.rpc('admin_recurring_payment_history', { p_recurring_id: o.recurring_id, p_date: o.occurrence_date })
     setHistory((data as HistoryEvent[]) ?? [])
+  }
+
+  const remind = async (o: Occurrence, channel: 'whatsapp' | 'sms' | 'copy') => {
+    const k = key(o)
+    if (channel === 'sms' && !confirm(`Send an SMS payment reminder to ${o.contact_phone}?`)) return
+    // Open the WhatsApp tab now (inside the click) so the browser doesn't block it.
+    const wa = channel === 'whatsapp' ? window.open('about:blank', '_blank') : null
+    setBusy(k); setError('')
+    const r = await apiPost<{ ok?: boolean; error?: string; message?: string; whatsapp_url?: string | null }>('/api/admin/recurring-reminder',
+      { recurring_id: o.recurring_id, date: o.occurrence_date, channel })
+    setBusy(null)
+    if (!r.ok || !r.data.message) {
+      wa?.close()
+      setError(ERRORS[r.data.error ?? ''] ?? 'Could not prepare the reminder.')
+      return
+    }
+    if (wa && r.data.whatsapp_url) wa.location.href = r.data.whatsapp_url
+    let note = channel === 'sms' ? 'SMS sent.' : channel === 'whatsapp' ? 'WhatsApp opened — press send there.' : ''
+    if (channel === 'copy') {
+      try { await navigator.clipboard.writeText(r.data.message); note = 'Copied.' } catch { note = 'Select the text and copy it.' }
+    }
+    setDraft({ key: k, text: r.data.message, note })
+    setRemindOpen(null)
+    await load()
   }
 
   const visible = rows.filter((o) => showFree || o.needs_payment)
@@ -170,6 +207,7 @@ export default function RecurringPayments({ reloadKey = 0 }: { reloadKey?: numbe
                         {!o.is_active && ' · booking inactive'}
                         {!o.scheduled && ' · not on the calendar'}
                         {o.updated_at && o.updated_by_name && ` · updated by ${o.updated_by_name}, ${when(o.updated_at)}`}
+                        {o.reminder_count > 0 && o.last_reminded_at && ` · reminded ${o.reminder_count}×, last ${when(o.last_reminded_at)}`}
                       </p>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -181,9 +219,29 @@ export default function RecurringPayments({ reloadKey = 0 }: { reloadKey?: numbe
                       {isPaid
                         ? <button disabled={busy === k} onClick={() => setStatus(o, 'unpaid')} style={btn('#F1F5F9', '#334155')}>Mark unpaid</button>
                         : <button disabled={busy === k} onClick={() => setStatus(o, 'paid')} style={btn('#16A34A', '#fff')}>Mark paid</button>}
+                      {o.needs_payment && !isPaid && (
+                        <button disabled={busy === k} onClick={() => setRemindOpen(remindOpen === k ? null : k)} style={btn('#FEF3C7', '#92400E')}>Remind</button>
+                      )}
                       {o.updated_at && <button onClick={() => showHistory(o)} style={btn('#EFF6FF', '#1D4ED8')}>{openHistory === k ? 'Hide' : 'History'}</button>}
                     </div>
                   </div>
+                  {remindOpen === k && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '8px', paddingTop: '8px', borderTop: '0.5px solid #E2E8F0' }}>
+                      <span style={{ fontSize: '12px', color: '#64748B' }}>
+                        Send payment reminder{o.contact_phone ? ` to ${o.contact_phone}` : ' (no phone saved — Copy only)'}:
+                      </span>
+                      <button disabled={busy === k || !o.contact_phone} onClick={() => remind(o, 'whatsapp')} style={btn('#DCFCE7', '#166534')}>WhatsApp</button>
+                      <button disabled={busy === k || !o.contact_phone} onClick={() => remind(o, 'sms')} style={btn('#EFF6FF', '#1D4ED8')}>SMS</button>
+                      <button disabled={busy === k} onClick={() => remind(o, 'copy')} style={btn('#F1F5F9', '#334155')}>Copy message</button>
+                    </div>
+                  )}
+                  {draft?.key === k && (
+                    <div style={{ marginTop: '8px' }}>
+                      <textarea readOnly value={draft.text} rows={3} onFocus={(e) => e.currentTarget.select()}
+                        style={{ width: '100%', boxSizing: 'border-box', fontSize: '12px', border: '0.5px solid #CBD5E1', borderRadius: '8px', padding: '6px 8px' }} />
+                      <p style={{ fontSize: '11px', color: '#166534', margin: '2px 0 0' }}>{draft.note}</p>
+                    </div>
+                  )}
                   {openHistory === k && (
                     <ul style={{ margin: '8px 0 0', padding: '8px 0 0 18px', borderTop: '0.5px solid #E2E8F0', fontSize: '12px', color: '#334155' }}>
                       {history.length === 0 ? <li>Loading…</li> : history.map((e) => (

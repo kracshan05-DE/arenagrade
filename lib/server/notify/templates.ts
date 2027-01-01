@@ -10,6 +10,20 @@ export function escapeHtml(v: unknown) {
 const clean = (v: unknown, max = 80) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max)
 const lkr = (v: unknown) => `LKR ${Number(v ?? 0).toLocaleString('en-LK', { maximumFractionDigits: 2 })}`
 
+/** Client payment reminder for a recurring session (SMS, WhatsApp or copied). Plain ASCII. */
+export function recurringPaymentReminder(f: {
+  name: string; court: string; date: string; start: string; end: string; amount: string | number
+  bank: string; slipTo?: string | null
+}) {
+  const day = new Date(`${f.date}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+  return [
+    `ArenaGrade: Hi ${clean(f.name, 60)}, payment of ${lkr(f.amount)} for your ${clean(f.court, 60)} session on ${day}, ${clean(f.start, 5)}-${clean(f.end, 5)} is pending.`,
+    `Please pay by bank transfer: ${clean(f.bank, 200)}.`,
+    f.slipTo ? `Send the slip to ${clean(f.slipTo, 20)} on WhatsApp.` : '',
+    'Thank you.',
+  ].filter(Boolean).join(' ')
+}
+
 export const COURT_TYPE_LABEL: Record<string, string> = { full_court: 'Full Court', half_a: 'Half Court A', half_b: 'Half Court B' }
 
 export interface BookingFacts {

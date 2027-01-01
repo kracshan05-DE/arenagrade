@@ -157,3 +157,34 @@ describe('11 PM report figures', () => {
     expect(next).toMatchObject({ received_in_period_lkr: 0, sessions: [] })
   })
 })
+
+describe('client payment reminders', () => {
+  const remind = (id: string, date: string, channel: string, log = false) =>
+    asAdmin<{ r: Record<string, unknown> }>(`select public.admin_recurring_reminder($1, $2::date, $3, $4) r`, [id, date, channel, log]).then((x) => x[0].r)
+
+  it('returns the facts, logs only when asked, and refuses paid, free or contactless sessions', async () => {
+    const c = await court()
+    const id = await recurring(c, '2027-03-02', '17:00', '20:00', 15000)
+    await expect(remind(id, '2027-03-02', 'sms')).rejects.toThrow(/no_contact_phone/)
+    expect(await remind(id, '2027-03-02', 'copy')).toMatchObject({ company_name: 'WSO2', amount_lkr: 15000, reminder_count: 0 })
+    await q(`update public.recurring_bookings set contact_name = 'Nimal', contact_phone = '0771234567' where id = $1`, [id])
+    expect(await remind(id, '2027-03-02', 'whatsapp')).toMatchObject({ contact_name: 'Nimal', start_time: '17:00', end_time: '20:00', reminder_count: 0 })
+    expect(await remind(id, '2027-03-02', 'sms', true)).toMatchObject({ reminder_count: 1 })
+    await remind(id, '2027-03-02', 'whatsapp', true)
+    const row = (await asAdmin(`select reminder_count, last_reminded_at is not null as has_last, contact_phone from public.admin_recurring_occurrences('2027-03-02', '2027-03-02')`))[0]
+    expect(row).toEqual({ reminder_count: 2, has_last: true, contact_phone: '0771234567' })
+    expect((await q(`select sent_by = $1 as by_admin from public.recurring_payment_reminders`, [admin])).every((r) => r.by_admin)).toBe(true)
+
+    await setPay(id, '2027-03-02', 'paid')
+    await expect(remind(id, '2027-03-02', 'copy')).rejects.toThrow(/already_paid/)
+    await expect(remind(id, '2027-03-03', 'copy')).rejects.toThrow(/not_an_occurrence/)
+    await expect(remind(id, '2027-03-09', 'email')).rejects.toThrow(/invalid_channel/)
+    const free = await recurring(c, '2027-03-03', '16:00', '17:00', 0, 'Academy')
+    await expect(remind(free, '2027-03-03', 'copy')).rejects.toThrow(/no_charge/)
+
+    const customer = await db.user()
+    await expect(db.as('authenticated', customer, `select public.admin_recurring_reminder($1, '2027-03-09', 'copy', true)`, [id])).rejects.toThrow(/forbidden/)
+    expect(await db.as('authenticated', customer, `select * from public.recurring_payment_reminders`)).toEqual([])
+    await expect(asAdmin(`insert into public.recurring_payment_reminders (recurring_id, occurrence_date, channel) values ($1, '2027-03-09', 'sms')`, [id])).rejects.toThrow(/permission denied/)
+  })
+})

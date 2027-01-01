@@ -8,6 +8,7 @@ import { rpcErrorCode } from '@/lib/apiClient'
 const NO_END_DATE = '2099-12-31'
 import { userMessage } from '@/lib/userMessages'
 import RecurringPayments from '@/components/admin/RecurringPayments'
+import { normalizeSriLankanMobile } from '@/lib/phone'
 
 interface Court {
   id: string
@@ -28,6 +29,8 @@ interface RecurringBooking {
   date_to: string
   notes: string
   is_active: boolean
+  contact_name?: string | null
+  contact_phone?: string | null
   created_at: string
 }
 
@@ -144,6 +147,25 @@ export default function AdminRecurring() {
         : 'Error: ' + error.message)
       return
     }
+    await loadBookings()
+    setPaymentsReload((n) => n + 1)
+  }
+
+  const editContact = async (booking: RecurringBooking) => {
+    const name = prompt(`Contact person for ${booking.company_name} (used in payment reminders). Leave empty to use the company name.`, booking.contact_name ?? '')
+    if (name === null) return
+    const phoneIn = prompt('Contact mobile number (07XXXXXXXX). Leave empty for none.', booking.contact_phone ?? '')
+    if (phoneIn === null) return
+    let phone: string | null = null
+    if (phoneIn.trim()) {
+      const n = normalizeSriLankanMobile(phoneIn)
+      if (!n) { setMessage('Error: enter a Sri Lankan mobile number like 0771234567.'); return }
+      phone = n.local
+    }
+    const { error } = await supabase.from('recurring_bookings')
+      .update({ contact_name: name.trim().slice(0, 80) || null, contact_phone: phone }).eq('id', booking.id)
+    if (error) { setMessage(error.message.includes('contact_') ? 'Contact details need the latest database update first.' : 'Error: ' + error.message); return }
+    setMessage(`Contact for ${booking.company_name} saved.`)
     await loadBookings()
     setPaymentsReload((n) => n + 1)
   }
@@ -321,12 +343,17 @@ export default function AdminRecurring() {
                   <p style={{ fontSize: '12px', color: '#64748B', margin: '4px 0 0' }}>
                     {booking.date_from} → {booking.date_to === NO_END_DATE ? 'no end date' : booking.date_to}
                     {booking.notes && ` · ${booking.notes}`}
+                    {booking.contact_phone && ` · 📞 ${booking.contact_name ? booking.contact_name + ' ' : ''}${booking.contact_phone}`}
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '320px' }}>
                   <button onClick={() => generateSlots(booking)} disabled={generating}
                     style={{ background: '#EFF6FF', color: '#1D4ED8', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
                     🔄 Regenerate
+                  </button>
+                  <button onClick={() => editContact(booking)}
+                    style={{ background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>
+                    Edit contact
                   </button>
                   <button onClick={() => editPrice(booking)}
                     style={{ background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: '7px', padding: '6px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}>

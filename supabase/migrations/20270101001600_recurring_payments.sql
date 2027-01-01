@@ -46,9 +46,33 @@ create table if not exists public.recurring_payment_events (
 );
 create index if not exists recurring_payment_events_payment_idx on public.recurring_payment_events (payment_id, created_at);
 
+-- Optional contact for the client (new, empty columns; existing rows unchanged).
+alter table public.recurring_bookings add column if not exists contact_name text;
+alter table public.recurring_bookings add column if not exists contact_phone text;
+do $$ begin
+  alter table public.recurring_bookings add constraint recurring_contact_len
+    check (char_length(contact_name) <= 80 and char_length(contact_phone) <= 20) not valid;
+exception when duplicate_object then null; end $$;
+
+-- Payment reminders sent to the client (who, when, how).
+create table if not exists public.recurring_payment_reminders (
+  id bigint generated always as identity primary key,
+  recurring_id uuid not null references public.recurring_bookings(id) on delete restrict,
+  occurrence_date date not null,
+  channel text not null check (channel in ('sms', 'whatsapp', 'copy')),
+  sent_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists recurring_payment_reminders_idx on public.recurring_payment_reminders (recurring_id, occurrence_date);
+
 -- Admins read; nobody writes directly (only through the function below).
 alter table public.recurring_payments enable row level security;
 alter table public.recurring_payment_events enable row level security;
+alter table public.recurring_payment_reminders enable row level security;
+revoke all on public.recurring_payment_reminders from anon, authenticated;
+grant select on public.recurring_payment_reminders to authenticated;
+drop policy if exists recurring_payment_reminders_admin_read on public.recurring_payment_reminders;
+create policy recurring_payment_reminders_admin_read on public.recurring_payment_reminders for select to authenticated using ((select public.is_super_admin()));
 revoke all on public.recurring_payments, public.recurring_payment_events from anon, authenticated;
 grant select on public.recurring_payments, public.recurring_payment_events to authenticated;
 drop policy if exists recurring_payments_admin_read on public.recurring_payments;
@@ -155,12 +179,14 @@ grant execute on function public.admin_set_recurring_payment(uuid, date, text, n
 -- ---------------------------------------------------------------------------
 -- Sessions between two dates (max 120 days), with payment status.
 -- ---------------------------------------------------------------------------
-create or replace function public.admin_recurring_occurrences(p_from date, p_to date)
+drop function if exists public.admin_recurring_occurrences(date, date);
+create function public.admin_recurring_occurrences(p_from date, p_to date)
 returns table (
   recurring_id uuid, company_name text, court_name text, court_type text, occurrence_date date,
   start_time time, end_time time, is_active boolean, scheduled boolean, needs_payment boolean,
   price_lkr numeric, status text, amount_lkr numeric, paid_at timestamptz,
-  updated_at timestamptz, updated_by_name text, note text)
+  updated_at timestamptz, updated_by_name text, note text,
+  contact_phone text, reminder_count integer, last_reminded_at timestamptz)
 language plpgsql
 stable
 security definer
@@ -183,7 +209,10 @@ begin
            coalesce(p.amount_lkr, r.price_lkr, 0)::numeric,
            p.paid_at, p.updated_at,
            coalesce(nullif(trim(pr.full_name), ''), u.email)::text,
-           p.note
+           p.note,
+           r.contact_phone,
+           (select count(*)::int from public.recurring_payment_reminders m where m.recurring_id = r.id and m.occurrence_date = d::date),
+           (select max(m.created_at) from public.recurring_payment_reminders m where m.recurring_id = r.id and m.occurrence_date = d::date)
     from public.recurring_bookings r
     join public.courts c on c.id = r.court_id
     cross join generate_series(greatest(p_from, r.date_from), least(p_to, r.date_to), interval '1 day') d
@@ -301,3 +330,66 @@ begin
 end $$;
 revoke all on function public.admin_recurring_payment_history(uuid, date) from public, anon;
 grant execute on function public.admin_recurring_payment_history(uuid, date) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Payment reminder to the client for one unpaid session.
+-- p_log = false: check and return the facts for the message (nothing saved).
+-- p_log = true:  record that the reminder was sent (after it was sent).
+-- Errors: forbidden, invalid_channel, recurring_not_found, not_an_occurrence,
+--         no_charge (price 0), already_paid, no_contact_phone (sms/whatsapp).
+-- ---------------------------------------------------------------------------
+create or replace function public.admin_recurring_reminder(p_recurring_id uuid, p_date date, p_channel text, p_log boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.recurring_bookings;
+  v_court text;
+  v_status text;
+  v_amount numeric;
+  v_count int;
+begin
+  if not public.is_super_admin() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_channel is null or p_channel not in ('sms', 'whatsapp', 'copy') then
+    raise exception 'invalid_channel' using errcode = '22023';
+  end if;
+  select * into r from public.recurring_bookings where id = p_recurring_id;
+  if not found then
+    raise exception 'recurring_not_found' using errcode = 'P0002';
+  end if;
+  if not public._recurring_occurs_on(r, p_date) then
+    raise exception 'not_an_occurrence' using errcode = '22023';
+  end if;
+  if coalesce(r.price_lkr, 0) <= 0 then
+    raise exception 'no_charge' using errcode = '22023';
+  end if;
+  select p.status, p.amount_lkr into v_status, v_amount
+  from public.recurring_payments p where p.recurring_id = r.id and p.occurrence_date = p_date;
+  if v_status = 'paid' then
+    raise exception 'already_paid' using errcode = '22023';
+  end if;
+  if p_channel <> 'copy' and nullif(trim(coalesce(r.contact_phone, '')), '') is null then
+    raise exception 'no_contact_phone' using errcode = '22023';
+  end if;
+  select c.name into v_court from public.courts c where c.id = r.court_id;
+
+  if p_log then
+    insert into public.recurring_payment_reminders (recurring_id, occurrence_date, channel, sent_by)
+    values (r.id, p_date, p_channel, auth.uid());
+    perform public.write_audit(auth.uid(), 'admin', 'recurring.reminder', 'recurring_booking', r.id::text,
+      jsonb_build_object('date', p_date, 'channel', p_channel));
+  end if;
+  select count(*) into v_count from public.recurring_payment_reminders m where m.recurring_id = r.id and m.occurrence_date = p_date;
+
+  return jsonb_build_object(
+    'company_name', r.company_name, 'contact_name', r.contact_name, 'contact_phone', r.contact_phone,
+    'court_name', v_court, 'date', p_date::text,
+    'start_time', to_char(r.start_time, 'HH24:MI'), 'end_time', to_char(r.end_time, 'HH24:MI'),
+    'amount_lkr', coalesce(v_amount, r.price_lkr), 'reminder_count', v_count);
+end $$;
+revoke all on function public.admin_recurring_reminder(uuid, date, text, boolean) from public, anon;
+grant execute on function public.admin_recurring_reminder(uuid, date, text, boolean) to authenticated;
